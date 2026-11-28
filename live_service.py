@@ -230,7 +230,7 @@ def recent_clips(client, job, policy, history, seen, result, deadline):
         entries = []
     else:
         try:
-            entries = list(islice(entries, 20))
+            entries = list(islice(entries, 60))
         except Exception as error:
             record_lookup_failure(result, "clip_listing_entries", error)
             return
