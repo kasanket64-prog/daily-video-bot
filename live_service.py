@@ -46,6 +46,24 @@ def verified(body, signature, now=None):
     return job
 
 
+def record_lookup_failure(result, area, error=None, error_type=None):
+    result["lookup_failures"] = min(40, result.get("lookup_failures", 0) + 1)
+    failures = result.setdefault("lookup_errors", [])
+    if len(failures) >= 12:
+        return
+    detail = {"area": area}
+    name = error_type or (type(error).__name__ if error is not None else None)
+    if isinstance(name, str) and re.fullmatch(r"[A-Za-z][A-Za-z0-9]{0,39}", name):
+        detail["error_type"] = name
+    status = getattr(error, "code", None) or getattr(error, "status", None)
+    if type(status) is not int or not 400 <= status <= 599:
+        match = re.search(r"\bHTTP Error\s+(401|403|404|429|5\d\d)\b", str(error)) if error is not None else None
+        status = int(match.group(1)) if match else None
+    if type(status) is int and 400 <= status <= 599:
+        detail["http_status"] = status
+    failures.append(detail)
+
+
 def post(job, route, data, content_type="application/json"):
     body = data if isinstance(data, bytes) else json.dumps(data).encode()
     request = Request(ORIGIN + "/live/" + route, data=body, method="POST",
@@ -197,14 +215,13 @@ def recent_clips(client, job, policy, history, seen, result, deadline):
     result["stage"] = "clip_lookup"
     try:
         listing = client.extract_info("https://www.twitch.tv/" + policy["user"] + "/clips?filter=clips&range=24hr", download=False, process=False)
-    except Exception:
-        result["lookup_failures"] = result.get("lookup_failures", 0) + 1
+    except Exception as error:
+        record_lookup_failure(result, "clip_listing", error)
         return
     result["clip_listings"] = result.get("clip_listings", 0) + 1
     entries = listing.get("entries") if isinstance(listing, dict) else None
     if not isinstance(entries, (list, tuple)):
-        if entries is not None:
-            result["lookup_failures"] = result.get("lookup_failures", 0) + 1
+        record_lookup_failure(result, "clip_listing_shape", error_type="MissingEntries" if entries is None else "UnexpectedEntries")
         entries = []
     result["clip_entries"] = result.get("clip_entries", 0) + min(40, len(entries))
     history_items = history if isinstance(history, (list, tuple)) else []
@@ -217,7 +234,7 @@ def recent_clips(client, job, policy, history, seen, result, deadline):
         if time.monotonic() >= deadline or checked >= 2:
             break
         if not isinstance(entry, dict):
-            result["lookup_failures"] = result.get("lookup_failures", 0) + 1
+            record_lookup_failure(result, "clip_entry_shape", error_type="UnexpectedEntry")
             continue
         clip_id = str(entry.get("id", ""))
         url = entry.get("url", "")
@@ -229,11 +246,11 @@ def recent_clips(client, job, policy, history, seen, result, deadline):
         checked += 1
         try:
             clip = client.extract_info(url, download=False)
-        except Exception:
-            result["lookup_failures"] = result.get("lookup_failures", 0) + 1
+        except Exception as error:
+            record_lookup_failure(result, "clip_detail", error)
             continue
         if not isinstance(clip, dict):
-            result["lookup_failures"] = result.get("lookup_failures", 0) + 1
+            record_lookup_failure(result, "clip_detail_shape", error_type="UnexpectedResponse")
             continue
         categories = clip.get("categories")
         if not isinstance(categories, (list, tuple)):
@@ -254,7 +271,7 @@ def run(job):
     global last_result
     result = {"delivered": 0, "held": 0, "state": "complete", "stage": "lookup",
               "streams_checked": 0, "live_gta_streams": 0, "clip_listings": 0,
-              "clip_entries": 0, "eligible_clips": 0, "lookup_failures": 0}
+              "clip_entries": 0, "eligible_clips": 0, "lookup_failures": 0, "lookup_errors": []}
     try:
         history = post(job, "short-history", {})
         slots = [n for n in range(1, 41) if not any(x["id"] == job["batchDay"] + f"-g{n:02d}-short" for x in history)]
@@ -276,8 +293,8 @@ def run(job):
                 result["streams_checked"] += 1
                 try:
                     stream = client.extract_info("https://www.twitch.tv/" + user, download=False)
-                except Exception:
-                    result["lookup_failures"] += 1
+                except Exception as error:
+                    record_lookup_failure(result, "live_channel", error)
                     stream = None
                 if (stream and stream.get("is_live") and stream.get("uploader_id", "").casefold() == user
                         and re.search(r"GTA\s*(6|VI)\b", stream.get("description", "") + stream.get("title", ""), re.I)
