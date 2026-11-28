@@ -219,7 +219,7 @@ def capture_media(job, policy, history, media, source_url, slots, result, deadli
 def recent_clips(client, job, policy, history, seen, result, deadline):
     result["stage"] = "clip_lookup"
     try:
-        listing = client.extract_info("https://www.twitch.tv/" + policy["user"] + "/clips?filter=clips&range=24hr", download=False, process=False)
+        listing = client.extract_info("https://www.twitch.tv/" + policy["user"] + "/clips?filter=clips&range=7d", download=False, process=False)
     except Exception as error:
         record_lookup_failure(result, "clip_listing", error)
         return
@@ -239,10 +239,10 @@ def recent_clips(client, job, policy, history, seen, result, deadline):
     used = {x.get("source_id") for x in history_items if isinstance(x, dict)}
     if isinstance(seen, set):
         used.update(x for x in seen if isinstance(x, str))
-    cutoff = max(datetime(2026, 11, 18, tzinfo=timezone.utc).timestamp(), time.time()-86400)
+    cutoff = max(datetime(2026, 11, 18, tzinfo=timezone.utc).timestamp(), time.time()-7*86400)
     checked = 0
     for entry in entries:
-        if time.monotonic() >= deadline or checked >= 2:
+        if time.monotonic() >= deadline or checked >= 6:
             break
         if not isinstance(entry, dict):
             record_lookup_failure(result, "clip_entry_shape", error_type="UnexpectedEntry")
