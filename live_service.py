@@ -195,7 +195,7 @@ def process_media(job, policy, history, source, folder, absolute, source_url, sl
 def capture_media(job, policy, history, media, source_url, slots, result, deadline, *, live):
     formats = [f for f in media.get("formats", [])
                if isinstance(f, dict) and f.get("url") and f.get("vcodec") != "none"
-               and (f.get("height") is None or 360 <= f["height"] <= 1080)]
+               and (f.get("height") is None or (type(f.get("height")) is int and 360 <= f["height"] <= 1080))]
     if not formats:
         result["format_skips"] = result.get("format_skips", 0) + 1
         return False
