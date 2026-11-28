@@ -4,7 +4,7 @@
 
 Cloudflare's scheduled Worker wakes the Render clip service. Render checks the configured creator/campaign feeds, captures recent GTA VI clips or live moments, ranks them, and asks the Worker to inspect strong candidates. Passing files are sent to the private Telegram chat with per-video approval buttons. Your computer can be off.
 
-The active configured sources are KreekCraft, Clix, and Lacy. They are not a universal search across every stream. Each creator/campaign has its own eligibility, attribution, timing, and editing rules; the system must keep those restrictions. A public stream URL by itself is not reuse permission. The bot should hold a source when it cannot establish the required campaign or reuse rights.
+Discovery now checks Twitch's GTA VI game-wide clips feed for clips created in the last seven days, ordered by Twitch's view count, as well as live streams from configured creators. It can discover clips from any broadcaster, but it will only download, edit, or send a clip for a creator whose campaign/reuse policy is configured and approved. Clips from new creators are sent to Telegram as permission-check leads only; they are never turned into previews until their campaign terms permit reuse and that creator is added to the approved policy list. A public stream URL by itself is not reuse permission.
 
 ## Clip quality and delivery
 
@@ -40,6 +40,26 @@ Keep credentials in Cloudflare Worker Secrets. Do not put Google, Meta, Telegram
 
 `REVIEWED_SHORT_SOURCES` is a JSON array used by the GitHub Actions scout. Each entry must include `category: "GTA 6 gameplay"`, `source_id: "youtube:<11-character-video-id>"`, `rights_owner_verified: true`, `editing_allowed: true`, `audio_cleared: true`, and `platforms: ["youtube"]`. Add `"instagram"` only after Instagram is enabled and that source is cleared for Instagram too. Set these clearance fields to true only when the source owner or campaign terms actually grant the needed rights; a public link alone is not enough. With no valid entry, the scout intentionally generates no clip.
 
+For Twitch-wide discovery, create a free Twitch developer application and add `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` as private environment secrets in the Render service. Do not commit them to GitHub or paste them into Telegram. Without these values, the service falls back to its existing reviewed creator feeds and cannot scan Twitch's game-wide GTA VI clips list.
+
+To add another creator after confirming that you joined the campaign and its written rules permit the planned edits and reposting, add a JSON array to the Cloudflare Worker variable `LIVE_CREATOR_POLICIES`. Each entry follows this shape (replace all examples with the actual campaign and source details):
+
+```json
+[
+  {
+    "user": "creator_twitch_login",
+    "name": "Creator Display Name",
+    "credit": "Ad | #CampaignTag | twitch.tv/creator_twitch_login",
+    "campaign": "https://example.com/campaign",
+    "facts": "Campaign-specific clip requirements and prohibited content.",
+    "joined_campaign": true,
+    "reuse_confirmed": true
+  }
+]
+```
+
+The Worker ignores malformed entries and rejects duplicate logins, invalid links, and entries without both confirmation flags. Those flags are an operator attestation: only set them after joining and verifying the campaign's current terms. This setup does not automatically join campaigns or grant rights. Twitch clip IDs are alphanumeric slugs and are now accepted by the history and approval checks.
+
 Use `GET /health` to confirm the Worker is reachable and the Render `/health` page to view its last run. In the Render status, `stage: clip_lookup` with zero deliveries means the service did not find a fresh eligible clip in that check; `stage: inspection` with held candidates means quality checks rejected them. A zero-view YouTube Short is not automatically proof of a broken upload; inspect its status and allow analytics time to update.
 
 ## First run after code changes
@@ -51,3 +71,4 @@ Use `GET /health` to confirm the Worker is reachable and the Render `/health` pa
 5. Review the Content Rewards campaign page for any separate link-submission deadline after a post goes live.
 
 See [README](README.md) for the project overview and [CONTENT_ENGINE](CONTENT_ENGINE.md) for source-rights and review design.
+
