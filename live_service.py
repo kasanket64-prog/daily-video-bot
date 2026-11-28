@@ -138,7 +138,7 @@ def process_media(job, policy, history, source, folder, absolute, source_url, sl
             continue
         result["stage"] = "plan_frames"
         try:
-            frames, _ = live_evidence(source, start, length, width=640)
+            frames, audio = live_evidence(source, start, length, width=640)
         except subprocess.CalledProcessError:
             result["damaged_windows"] = result.get("damaged_windows", 0) + 1
             continue
@@ -148,7 +148,7 @@ def process_media(job, policy, history, source, folder, absolute, source_url, sl
         plan = None
         for attempt in range(2):
             try:
-                plan = post(job, "plan", {"creator": policy["user"], "frames": frames, "recent_events": recent})
+                plan = post(job, "plan", {"creator": policy["user"], "frames": frames, "audio": audio, "recent_events": recent})
                 break
             except HTTPError as error:
                 if getattr(error, "gateway", None) != "Gemini" or getattr(error, "provider_status", None) not in (429, 500, 502, 503, 504):
