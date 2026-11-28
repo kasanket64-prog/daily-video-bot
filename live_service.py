@@ -1,5 +1,6 @@
 """Run NeonClipping on signed, time-limited requests from the approval Worker."""
 import base64
+from collections.abc import Iterable
 from datetime import datetime, timezone
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -220,17 +221,23 @@ def recent_clips(client, job, policy, history, seen, result, deadline):
         return
     result["clip_listings"] = result.get("clip_listings", 0) + 1
     entries = listing.get("entries") if isinstance(listing, dict) else None
-    if not isinstance(entries, (list, tuple)):
+    if isinstance(entries, (dict, str, bytes)) or not isinstance(entries, Iterable):
         record_lookup_failure(result, "clip_listing_shape", error_type="MissingEntries" if entries is None else "UnexpectedEntries")
         entries = []
-    result["clip_entries"] = result.get("clip_entries", 0) + min(40, len(entries))
+    else:
+        try:
+            entries = list(islice(entries, 20))
+        except Exception as error:
+            record_lookup_failure(result, "clip_listing_entries", error)
+            return
+    result["clip_entries"] = result.get("clip_entries", 0) + len(entries)
     history_items = history if isinstance(history, (list, tuple)) else []
     used = {x.get("source_id") for x in history_items if isinstance(x, dict)}
     if isinstance(seen, set):
         used.update(x for x in seen if isinstance(x, str))
     cutoff = max(datetime(2026, 11, 18, tzinfo=timezone.utc).timestamp(), time.time()-86400)
     checked = 0
-    for entry in islice(entries, 20):
+    for entry in entries:
         if time.monotonic() >= deadline or checked >= 2:
             break
         if not isinstance(entry, dict):
