@@ -193,10 +193,13 @@ def process_media(job, policy, history, source, folder, absolute, source_url, sl
 
 
 def capture_media(job, policy, history, media, source_url, slots, result, deadline, *, live):
-    formats = [f for f in media.get("formats", []) if 360 <= (f.get("height") or 0) <= 720]
+    formats = [f for f in media.get("formats", [])
+               if isinstance(f, dict) and f.get("url") and f.get("vcodec") != "none"
+               and (f.get("height") is None or (type(f.get("height")) is int and 360 <= f["height"] <= 1080))]
     if not formats:
+        result["format_skips"] = result.get("format_skips", 0) + 1
         return False
-    selected = min(formats, key=lambda f: abs(f["height"] - 480))
+    selected = min(formats, key=lambda f: abs((f.get("height") or 480) - 480))
     job["source_id"] = "twitch:" + str(media["id"])
     with TemporaryDirectory() as tmp:
         folder = Path(tmp)
@@ -208,6 +211,7 @@ def capture_media(job, policy, history, media, source_url, slots, result, deadli
                     "-i", selected["url"], "-t", str(90 if live else min(media["duration"], 90)),
                     "-fs", "64000000", "-map", "0:v:0", "-map", "0:a:0", "-c", "copy", str(source)], folder)
         except subprocess.SubprocessError:
+            result["capture_failures"] = result.get("capture_failures", 0) + 1
             return False
         return process_media(job, policy, history, source, folder, absolute, source_url, slots, result, deadline)
 
