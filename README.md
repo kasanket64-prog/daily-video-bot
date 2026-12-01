@@ -22,3 +22,7 @@ A cloud-hosted workflow for finding fresh GTA VI livestream moments, editing can
 ## Current project limitation
 
 The bot can only clip streams that its configured discovery sources can access and that meet the relevant creator or campaign rules. A public stream link alone does not grant permission to reuse its footage. If no allowed source is available, the bot will report that in Telegram instead of silently claiming a clip was created.
+
+## Cloudflare deployment
+
+The production Worker is deployed from the `main` branch in `/cloudflare` through Cloudflare Workers Builds. Runtime secrets remain configured privately in Cloudflare; never commit them to this repository.
