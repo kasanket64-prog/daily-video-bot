@@ -64,6 +64,8 @@ def record_lookup_failure(result, area, error=None, error_type=None):
         status = int(match.group(1)) if match else None
     if type(status) is int and 400 <= status <= 599:
         detail["http_status"] = status
+    if area == "global_clip_lookup" and isinstance(error, RuntimeError) and str(error) == "Twitch global discovery credentials are not configured":
+        detail["code"] = "twitch_credentials_missing"
     failures.append(detail)
 
 
