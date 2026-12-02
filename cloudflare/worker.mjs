@@ -1076,11 +1076,22 @@ async function liveRoute(request, env, path) {
     const leads = Array.isArray(input.unreviewed_creators) ? input.unreviewed_creators.slice(0, 3).filter(item =>
       item && typeof item.name === 'string' && /^[A-Za-z0-9 _.-]{1,40}$/.test(item.name) &&
       typeof item.url === 'string' && /^https:\/\/(?:www\.twitch\.tv\/[A-Za-z0-9_]+\/clip\/|clips\.twitch\.tv\/)[A-Za-z0-9_-]{5,40}$/.test(item.url)) : [];
+    const lookupErrors = Array.isArray(input.lookup_errors) ? input.lookup_errors.slice(0, 12).flatMap(item => {
+      const allowedAreas = ['live_channel','clip_listing','clip_detail','global_clip_lookup','global_clip_detail','broadcaster_lookup'];
+      if (!item || !allowedAreas.includes(item.area)) return [];
+      const detail = {area:item.area};
+      if (typeof item.error_type === 'string' && /^[A-Za-z][A-Za-z0-9]{0,39}$/.test(item.error_type)) detail.error_type = item.error_type;
+      if (Number.isInteger(item.http_status) && item.http_status >= 400 && item.http_status <= 599) detail.http_status = item.http_status;
+      if (item.code === 'twitch_credentials_missing') detail.code = item.code;
+      return [detail];
+    }) : [];
+    const twitchSetupMissing = lookupErrors.some(item => item.code === 'twitch_credentials_missing');
     await env.DB.prepare("INSERT OR REPLACE INTO settings(name,value) VALUES('live:last_result',?)")
       .bind(JSON.stringify({at:new Date().toISOString(),delivered:count('delivered'),held:count('held'),
         stage:['lookup','clip_lookup','capture','selection','plan_frames','plan','reservation','render','inspection','delivery'].includes(input.stage)?input.stage:'unknown',
         state:['offline','complete','failed'].includes(input.state)?input.state:'failed',
         ...lookupStats,
+        ...(lookupErrors.length?{lookup_errors:lookupErrors}:{}),
         ...(Number.isInteger(input.provider_status)&&input.provider_status>=400&&input.provider_status<=599?{provider_status:input.provider_status}:{}),
         ...(['Gemini','provider','upstream','Denied','Live monitoring disabled'].includes(input.gateway)?{gateway:input.gateway}:{}),
         ...(Number.isInteger(input.http_status)&&input.http_status>=400&&input.http_status<=599?{http_status:input.http_status}:{})})).run();
@@ -1095,7 +1106,8 @@ async function liveRoute(request, env, path) {
         const text = count('held') > 0
           ? `Today's GTA check found candidates, but none passed the quality inspection. No clip was sent for approval; the cloud check will keep looking.`
           : `Today's GTA check found no fresh eligible clip in the reviewed streams. Nothing was sent for approval; the cloud check will keep looking.` +
-            (Number.isInteger(input.streams_checked) ? ` Checked ${count('streams_checked')} streams, found ${count('live_gta_streams')} live GTA VI streams, and found ${count('eligible_clips')} eligible recent clips (${count('lookup_failures')} lookup errors).` : '');
+            (Number.isInteger(input.streams_checked) ? ` Checked ${count('streams_checked')} streams, found ${count('live_gta_streams')} live GTA VI streams, and found ${count('eligible_clips')} eligible recent clips (${count('lookup_failures')} lookup errors).` : '') +
+            (twitchSetupMissing ? '\nTwitch-wide discovery needs TWITCH_CLIENT_ID and TWITCH_CLIENT_SECRET in the Render service's private environment settings. Keep these values out of chat and GitHub.' : '');
         await message(env,text);
       }
     }
