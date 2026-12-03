@@ -1,20 +1,41 @@
-# Daily Video Bot: engineering overview
+# System architecture
 
-## Logical architecture
-
-This diagram summarizes the documented system, not a verified runtime trace.
+The current documented production workflow prepares eligible GTA clips and requires individual Telegram approval before publishing.
 
 ```mermaid
-flowchart LR
-  A[Reviewed campaign sources] --> B[Candidate discovery]
-  B --> C[Clip rendering]
-  C --> D[Inspection]
-  D --> E[Telegram approval]
-  E --> F[Scheduled publishing]
+flowchart TD
+    S[Cloudflare scheduled Worker] --> R[Render live clip service]
+    S --> G[GitHub Actions rendering path]
+    R --> C[Candidate clips]
+    G --> C
+    C --> I[Inspection]
+    I --> A{Owner approval via Telegram}
+    A -->|Approved| Q[Scheduled publishing]
+    A -->|Rejected or absent| H[Hold]
+    S --> D[(D1 workflow state)]
+    Q --> Y[YouTube]
+    Q --> M[Instagram when enabled]
 ```
 
-## Roadmap and release gates
+## Components
 
-Verify offline tests without publishing; review media rights and platform eligibility; evaluate original content workflows separately; preserve approval safeguards.
+| Component | Responsibility |
+| --- | --- |
+| cloudflare/worker.mjs | Scheduling, approval and publishing coordination |
+| cloudflare/schema.sql | Workflow persistence schema |
+| live_service.py and gta_live.py | Live clip service and discovery workflow |
+| gta_batch.py and render.py | Batch and media-processing paths |
+| short_selection.py and short_candidates.py | Candidate selection |
+| .github/workflows/check.yml | Python and Node regression checks |
+| GTA_SETUP.md | Current operational configuration |
+| CONTENT_ENGINE.md | Broader content-engine design, including planned capabilities |
 
-Before releasing, record the exact commit, environment, test commands and actual results; review dependency and asset licenses; verify clean installation; capture authentic redacted screenshots or a demonstration; document remaining limitations. Do not claim production readiness without evidence.
+## Trust and deployment boundaries
+
+Provider credentials must stay outside Git. A public stream URL is not reuse permission. Inspection and individual approval are required before the current workflow publishes. Platform-specific states and eligibility must be respected. Instagram is disabled in the checked configuration. Campaign enrollment and submission remain manual.
+
+Cloudflare, Render and GitHub Actions are separate services with independent quotas and availability. Neither continuous coverage nor earnings are guaranteed.
+
+## Verification and release gates
+
+Run offline regression tests without publishing, verify permission records and deployment settings, and test provider integrations only with authorized accounts and media. Distinguish the current GTA workflow from the broader planned content engine. See [setup](../GTA_SETUP.md) and [content engine](../CONTENT_ENGINE.md). No new runtime or publishing test is claimed here.
