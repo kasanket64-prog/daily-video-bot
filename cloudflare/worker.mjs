@@ -1107,7 +1107,7 @@ async function liveRoute(request, env, path) {
           ? `Today's GTA check found candidates, but none passed the quality inspection. No clip was sent for approval; the cloud check will keep looking.`
           : `Today's GTA check found no fresh eligible clip in the reviewed streams. Nothing was sent for approval; the cloud check will keep looking.` +
             (Number.isInteger(input.streams_checked) ? ` Checked ${count('streams_checked')} streams, found ${count('live_gta_streams')} live GTA VI streams, and found ${count('eligible_clips')} eligible recent clips (${count('lookup_failures')} lookup errors).` : '') +
-            (twitchSetupMissing ? '\nTwitch-wide discovery needs TWITCH_CLIENT_ID and TWITCH_CLIENT_SECRET in the Render service's private environment settings. Keep these values out of chat and GitHub.' : '');
+            (twitchSetupMissing ? '\nTwitch-wide discovery needs TWITCH_CLIENT_ID and TWITCH_CLIENT_SECRET in the Render private environment settings. Keep these values out of chat and GitHub.' : '');
         await message(env,text);
       }
     }
