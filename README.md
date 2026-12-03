@@ -1,4 +1,10 @@
-# Fit-zee GTA Clips Bot
+# Daily Video Bot — GTA Clips Workflow
+
+A cloud-hosted workflow for discovering eligible livestream moments, rendering candidate clips, inspecting them and requesting Telegram approval before publishing.
+
+[Setup](GTA_SETUP.md) · [Content engine](CONTENT_ENGINE.md) · [System overview](docs/portfolio-overview.md)
+
+**Technology:** Python, JavaScript, Cloudflare Workers, GitHub Actions
 
 A cloud-hosted workflow for finding fresh GTA VI livestream moments, editing candidate Shorts, inspecting them, and sending each passing clip to Telegram for approval. Approved clips can be published to connected platforms. It runs on Cloudflare, GitHub Actions, and the configured live-clip service; your computer does not need to stay on.
 
