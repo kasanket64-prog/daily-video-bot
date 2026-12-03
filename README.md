@@ -26,3 +26,14 @@ The bot can only clip streams that its configured discovery sources can access a
 ## Cloudflare deployment
 
 The production Worker is deployed from the `main` branch in `/cloudflare` through Cloudflare Workers Builds. Runtime secrets remain configured privately in Cloudflare; never commit them to this repository.
+
+
+## Engineering documentation
+
+| Resource | Purpose |
+| --- | --- |
+| [Architecture and release gates](docs/portfolio-overview.md) | Logical system architecture and validation priorities |
+| [Security policy](SECURITY.md) | Responsible vulnerability reporting |
+| [Privacy guidance](PRIVACY.md) | Responsible data handling |
+| [Contributing](CONTRIBUTING.md) | Development and review expectations |
+| [Changelog](CHANGELOG.md) | Recorded project changes |
