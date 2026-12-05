@@ -1,5 +1,7 @@
 # (Project) Daily Video Bot — Content Automation
 
+[![CI](https://github.com/kasanket64-prog/daily-video-bot/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/kasanket64-prog/daily-video-bot/actions/workflows/check.yml) [![Dependency audit](https://github.com/kasanket64-prog/daily-video-bot/actions/workflows/dependency-audit.yml/badge.svg?branch=main)](https://github.com/kasanket64-prog/daily-video-bot/actions/workflows/dependency-audit.yml)
+
 A cloud-hosted workflow for discovering eligible livestream moments, rendering candidate clips, inspecting them and requesting Telegram approval before publishing.
 
 [Setup](GTA_SETUP.md) · [Content engine](CONTENT_ENGINE.md) · [System overview](docs/portfolio-overview.md)
