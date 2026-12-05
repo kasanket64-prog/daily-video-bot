@@ -39,6 +39,7 @@ The production Worker is deployed from the `main` branch in `/cloudflare` throug
 | Resource | Purpose |
 | --- | --- |
 | [Architecture and release gates](docs/portfolio-overview.md) | Logical system architecture and validation priorities |
+| [Evaluation and reproducibility](docs/evaluation.md) | Test commands, evaluation methods and evidence requirements |
 | [Security policy](SECURITY.md) | Responsible vulnerability reporting |
 | [Privacy guidance](PRIVACY.md) | Responsible data handling |
 | [Contributing](CONTRIBUTING.md) | Development and review expectations |
