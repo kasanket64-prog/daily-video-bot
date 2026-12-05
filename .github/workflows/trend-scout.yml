@@ -21,15 +21,10 @@ concurrency:
 
 jobs:
   scout:
-    if: >-
-      (vars.GTA_REELS_ENABLED != 'true' || github.event.repository.private == false) &&
-      (github.event_name == 'workflow_dispatch' || vars.TREND_SCOUT_ENABLED == 'true' || vars.GTA_REELS_ENABLED == 'true') &&
-      ((github.event.schedule != '3,18,33,48 * * * *' && !inputs.watch_live) ||
-       (vars.GTA_REELS_ENABLED == 'true' && (inputs.watch_live || vars.GTA_LIVE_WATCH_ENABLED == 'true')))
     runs-on: ubuntu-latest
     timeout-minutes: 175
     env:
-      GTA_REELS_ENABLED: ${{ vars.GTA_REELS_ENABLED }}
+      CLOUDFLARE_WORKER_URL: ${{ vars.CLOUDFLARE_WORKER_URL || 'https://daily-video-approvals.kasanket64.workers.dev' }}
       GTA_LIVE_RUN: ${{ (github.event.schedule == '3,18,33,48 * * * *' || inputs.watch_live) && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@v4
@@ -39,8 +34,6 @@ jobs:
         with:
           python-version: '3.11'
       - name: Collect current chart as discovery context
-        env:
-          CLOUDFLARE_WORKER_URL: ${{ vars.CLOUDFLARE_WORKER_URL }}
         run: |
           python trend_scout.py --cloud-catalog "$RUNNER_TEMP/reviewed-sources.json" > trend-snapshot.json
       - name: Select a fresh candidate with reviewed footage
@@ -62,16 +55,19 @@ jobs:
             [.videos[] | select(.live_started_at) | .source_id] as $live |
             any($catalog[0][]; .media_kind == "live-hls" and (.source_id as $id | $live | index($id) != null))' trend-snapshot.json >/dev/null; then
             echo "No reviewed live broadcast is on air."
+            printf '%s\\n' '{"selected":null,"reason":"No reviewed live broadcast is on air."}' > short-selection.json
+            echo "## No clip preview generated" >> "$GITHUB_STEP_SUMMARY"
+            echo "No approved live source was detected in the current chart." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           printf '%s' "${SHORT_DRAFT_HISTORY:-[]}" > "$RUNNER_TEMP/short-history.json"
           delivery=()
-          if [[ "$SHORT_TELEGRAM_ENABLED" == true || "$GTA_REELS_ENABLED" == true ]]; then
+          if jq -e '.gta == true' trend-snapshot.json >/dev/null || [[ "$SHORT_TELEGRAM_ENABLED" == true ]]; then
             sudo apt-get update -qq
             sudo apt-get install -y ffmpeg fonts-dejavu-core fonts-noto-core
             delivery+=(--deliver --render-dir "$RUNNER_TEMP/short-draft")
           fi
-          if [[ "$GTA_REELS_ENABLED" == true ]]; then
+          if jq -e '.gta == true' trend-snapshot.json >/dev/null; then
             python -m pip install faster-whisper==1.2.1
             python gta_batch.py trend-snapshot.json "$RUNNER_TEMP/reviewed-sources.json" "$RUNNER_TEMP/short-draft" > short-selection.json
             exit 0
@@ -80,9 +76,8 @@ jobs:
             "$RUNNER_TEMP/short-history.json" --summary \
             "${delivery[@]}" > short-selection.json
       - name: Look for open footage when no reviewed clip was selected
-        if: vars.GTA_REELS_ENABLED != 'true'
         run: |
-          if [[ ! -f short-selection.json ]] || jq -e '.selected == null' short-selection.json >/dev/null; then
+          if jq -e '.gta != true' trend-snapshot.json >/dev/null && { [[ ! -f short-selection.json ]] || jq -e '.selected == null' short-selection.json >/dev/null; }; then
             python footage_scout.py --snapshot trend-snapshot.json > footage-leads.json
           fi
       - uses: actions/upload-artifact@v4
