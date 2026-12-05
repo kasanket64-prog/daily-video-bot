@@ -300,7 +300,7 @@ def twitch_json(path, params=None):
         _twitch_token.update(value=token["access_token"], expires=now + token["expires_in"])
     url = "https://api.twitch.tv/helix/" + path
     if params:
-        url += "?" + urlencode(params)
+        url += "?" + urlencode(params, doseq=True)
     request = Request(url, headers={"Client-Id": client_id, "Authorization": "Bearer " + _twitch_token["value"],
                                     "User-Agent": "daily-video-bot/1.0", "Accept": "application/json"})
     with urlopen(request, timeout=15) as response:
@@ -311,17 +311,22 @@ def twitch_json(path, params=None):
     return data
 
 
-def global_recent_clips(client, job, creators, history, seen, result, deadline):
+def gta_game_id():
+    games = twitch_json("games", {"name": "Grand Theft Auto VI"})
+    game = next((item for item in games if item.get("name", "").casefold() in
+                 ("grand theft auto vi", "grand theft auto 6")), None)
+    if not game or not isinstance(game.get("id"), str):
+        raise ValueError("GTA VI game listing was unavailable")
+    return game["id"]
+
+
+def global_recent_clips(client, job, creators, history, seen, result, deadline, game_id=None):
     """Discover popular recent GTA VI clips game-wide; only render previously cleared creators."""
     result["stage"] = "clip_lookup"
     try:
-        games = twitch_json("games", {"name": "Grand Theft Auto VI"})
-        game = next((item for item in games if item.get("name", "").casefold() in
-                     ("grand theft auto vi", "grand theft auto 6")), None)
-        if not game or not isinstance(game.get("id"), str):
-            raise ValueError("GTA VI game listing was unavailable")
-        clips = twitch_json("clips", {"game_id": game["id"], "first": 100,
-            "started_at": datetime.fromtimestamp(time.time()-7*86400, timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")})
+        game_id = game_id or gta_game_id()
+        started_at = datetime.fromtimestamp(time.time()-7*86400, timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+        clips = twitch_json("clips", {"game_id": game_id, "first": 100, "started_at": started_at})
     except Exception as error:
         record_lookup_failure(result, "global_clip_lookup", error)
         return
@@ -332,18 +337,33 @@ def global_recent_clips(client, job, creators, history, seen, result, deadline):
     if isinstance(seen, set):
         used.update(x for x in seen if isinstance(x, str))
     by_user = {p["user"].casefold(): p for p in creators if isinstance(p, dict) and isinstance(p.get("user"), str)}
-    # The Helix clip search is sorted by view count. Resolve only the broadcasters present in this page.
-    broadcaster_ids = {clip.get("broadcaster_id") for clip in clips if isinstance(clip, dict)}
+    # Add each reviewed creator's own recent clips so the game-wide top page cannot hide them.
     allowed_ids = {}
-    for policy in by_user.values():
+    try:
+        users = twitch_json("users", {"login": [policy["user"] for policy in by_user.values()]})
+        for user in users:
+            policy = by_user.get(str(user.get("login", "")).casefold())
+            if policy and isinstance(user.get("id"), str):
+                allowed_ids[user["id"]] = policy
+    except Exception as error:
+        record_lookup_failure(result, "broadcaster_lookup", error)
+    known_clip_ids = {clip.get("id") for clip in clips if isinstance(clip, dict)}
+    for broadcaster_id in allowed_ids:
         if time.monotonic() >= deadline:
-            return
+            break
         try:
-            users = twitch_json("users", {"login": policy["user"]})
-            if users and users[0].get("id") in broadcaster_ids:
-                allowed_ids[users[0]["id"]] = policy
+            creator_clips = twitch_json("clips", {"broadcaster_id": broadcaster_id, "first": 100, "started_at": started_at})
         except Exception as error:
-            record_lookup_failure(result, "broadcaster_lookup", error)
+            record_lookup_failure(result, "creator_clip_lookup", error)
+            continue
+        result["clip_listings"] = result.get("clip_listings", 0) + 1
+        result["clip_entries"] = result.get("clip_entries", 0) + len(creator_clips)
+        for clip in creator_clips:
+            clip_id = clip.get("id") if isinstance(clip, dict) else None
+            if isinstance(clip_id, str) and clip_id not in known_clip_ids:
+                clips.append(clip)
+                known_clip_ids.add(clip_id)
+    clips.sort(key=lambda clip: clip.get("view_count", 0) if isinstance(clip, dict) and type(clip.get("view_count")) is int else 0, reverse=True)
     leads = []
     checked = 0
     for item in clips:
@@ -362,7 +382,7 @@ def global_recent_clips(client, job, creators, history, seen, result, deadline):
                 or type(item.get("duration")) not in (int, float) or not 12 <= item["duration"] <= 90):
             continue
         source_id = "twitch:" + clip_id
-        if source_id in used:
+        if source_id in used or item.get("game_id") != game_id:
             continue
         policy = allowed_ids.get(broadcaster_id)
         if policy is None:
@@ -404,34 +424,45 @@ def run(job):
         if not creators:
             raise ValueError("Missing reviewed creators")
         seen = set(post(job, "clip-history", {})) if any(p.get("clips_channel_id") for p in creators) else set()
-        # Finish before the signed callback expires, including bounded AI retries.
+        # Ask Twitch which approved creators are live before resolving any channel pages.
         deadline = time.monotonic() + 600
-        for policy in creators:
-            user = policy.get("user")
-            if not isinstance(user, str) or not re.fullmatch(r"[a-z0-9_]{3,25}", user) or time.monotonic() >= deadline:
-                continue
-            result["stage"] = "lookup"
+        valid_creators = [policy for policy in creators if isinstance(policy.get("user"), str)
+                          and re.fullmatch(r"[a-z0-9_]{3,25}", policy["user"])]
+        result["streams_checked"] = len(valid_creators)
+        game_id = None
+        live_users = set()
+        if valid_creators:
+            try:
+                game_id = gta_game_id()
+                streams = twitch_json("streams", {"user_login": [policy["user"] for policy in valid_creators],
+                                                   "game_id": game_id, "type": "live"})
+                live_users = {str(stream.get("user_login", "")).casefold() for stream in streams
+                              if stream.get("game_id") == game_id}
+            except Exception as error:
+                record_lookup_failure(result, "live_stream_lookup", error)
+        result["live_gta_streams"] = len(live_users)
+        if live_users:
             with YoutubeDL({"quiet": True, "logger": Quiet(), "socket_timeout": 10,
                             "retries": 0, "extractor_retries": 0}) as client:
-                result["streams_checked"] += 1
-                try:
-                    stream = client.extract_info("https://www.twitch.tv/" + user, download=False)
-                except Exception as error:
-                    record_lookup_failure(result, "live_channel", error)
-                    stream = None
-                if (stream and stream.get("is_live") and stream.get("uploader_id", "").casefold() == user
-                        and re.search(r"GTA\s*(6|VI)\b", stream.get("description", "") + stream.get("title", ""), re.I)
-                        and re.fullmatch(r"[0-9]{9,20}", str(stream.get("id", "")))):
-                    result["live_gta_streams"] += 1
-                    capture_media(job, policy, history, stream, "https://www.twitch.tv/" + user, slots, result, deadline, live=True)
-                if result["delivered"] or not slots:
-                    break
-            if result["delivered"] or not slots:
-                break
+                for policy in valid_creators:
+                    user = policy["user"]
+                    if user.casefold() not in live_users or time.monotonic() >= deadline:
+                        continue
+                    result["stage"] = "lookup"
+                    try:
+                        stream = client.extract_info("https://www.twitch.tv/" + user, download=False)
+                    except Exception as error:
+                        record_lookup_failure(result, "live_channel", error)
+                        continue
+                    if (stream and stream.get("is_live") and stream.get("uploader_id", "").casefold() == user
+                            and re.fullmatch(r"[0-9]{9,20}", str(stream.get("id", "")))):
+                        capture_media(job, policy, history, stream, "https://www.twitch.tv/" + user, slots, result, deadline, live=True)
+                    if result["delivered"] or not slots:
+                        break
         if not result["delivered"] and slots:
             with YoutubeDL({"quiet": True, "logger": Quiet(), "socket_timeout": 10,
                             "retries": 0, "extractor_retries": 0}) as client:
-                for policy, clip, url in global_recent_clips(client, job, creators, history, seen, result, deadline):
+                for policy, clip, url in global_recent_clips(client, job, creators, history, seen, result, deadline, game_id=game_id):
                     complete = capture_media(job, policy, history, clip, url, slots, result, deadline, live=False)
                     if complete:
                         post(job, "clip-history", {"creator": policy["user"], "source_id": "twitch:" + str(clip["id"])})
