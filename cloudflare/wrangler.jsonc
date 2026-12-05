@@ -6,7 +6,7 @@
   "workers_dev": true,
   "observability": { "enabled": false },
   "vars": {
-    "AUTOMATION_ENABLED": "false",
+    "AUTOMATION_ENABLED": "true",
     "CARTOON_AUTOMATION_ENABLED": "false",
     "INSTAGRAM_ENABLED": "false",
     "GTA_REELS_ENABLED": "true",
