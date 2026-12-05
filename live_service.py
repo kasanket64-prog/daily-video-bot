@@ -440,6 +440,9 @@ def run(job):
                               if stream.get("game_id") == game_id}
             except Exception as error:
                 record_lookup_failure(result, "live_stream_lookup", error)
+                # If Helix is temporarily unavailable, retain the old reviewed-source
+                # check; yt-dlp confirms whether each approved creator is actually live.
+                live_users = {policy["user"].casefold() for policy in valid_creators}
         result["live_gta_streams"] = len(live_users)
         if live_users:
             with YoutubeDL({"quiet": True, "logger": Quiet(), "socket_timeout": 10,
