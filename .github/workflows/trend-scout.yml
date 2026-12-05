@@ -55,7 +55,7 @@ jobs:
             [.videos[] | select(.live_started_at) | .source_id] as $live |
             any($catalog[0][]; .media_kind == "live-hls" and (.source_id as $id | $live | index($id) != null))' trend-snapshot.json >/dev/null; then
             echo "No reviewed live broadcast is on air."
-            printf '%s\\n' '{"selected":null,"reason":"No reviewed live broadcast is on air."}' > short-selection.json
+            printf '%s\n' '{"selected":null,"reason":"No reviewed live broadcast is on air."}' > short-selection.json
             echo "## No clip preview generated" >> "$GITHUB_STEP_SUMMARY"
             echo "No approved live source was detected in the current chart." >> "$GITHUB_STEP_SUMMARY"
             exit 0
