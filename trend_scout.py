@@ -50,11 +50,12 @@ def main():
         worker = worker_url()
         inputs = http("POST", worker + "/render/short-inputs",
                       headers={"Authorization": "Bearer " + identity(worker)}, data={})
-        if (os.getenv("GTA_REELS_ENABLED") == "true") != bool(inputs.get("gta")):
-            raise RuntimeError("Set GTA_REELS_ENABLED to the same value in GitHub and Cloudflare")
+        gta_enabled = inputs.get("gta", False)
+        if type(gta_enabled) is not bool:
+            raise RuntimeError("Cloudflare returned an invalid GTA automation status")
         args.cloud_catalog.write_text(json.dumps(inputs["catalog"]), encoding="utf-8")
         snapshot = rank_videos(inputs["items"], observed_at=datetime.now(timezone.utc))
-        print(json.dumps({"region": region, "batchDay": inputs.get("batchDay"), "previewOnly": inputs.get("previewOnly", False), **snapshot}, ensure_ascii=True, indent=2))
+        print(json.dumps({"region": region, "batchDay": inputs.get("batchDay"), "previewOnly": inputs.get("previewOnly", False), "gta": gta_enabled, **snapshot}, ensure_ascii=True, indent=2))
         return
     key = os.environ.get("YOUTUBE_DATA_API_KEY")
     if not key:
