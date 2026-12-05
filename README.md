@@ -1,4 +1,4 @@
-# Daily Video Bot — GTA Clips Workflow
+# (Project) Daily Video Bot — Content Automation
 
 A cloud-hosted workflow for discovering eligible livestream moments, rendering candidate clips, inspecting them and requesting Telegram approval before publishing.
 
