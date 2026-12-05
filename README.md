@@ -8,6 +8,44 @@ A cloud-hosted workflow for discovering eligible livestream moments, rendering c
 
 A cloud-hosted workflow for finding fresh GTA VI livestream moments, editing candidate Shorts, inspecting them, and sending each passing clip to Telegram for approval. Approved clips can be published to connected platforms. It runs on Cloudflare, GitHub Actions, and the configured live-clip service; your computer does not need to stay on.
 
+
+## Workflow and responsibilities
+
+The current GTA workflow reduces repetitive editing and queue management while retaining a human publication decision.
+
+```mermaid
+flowchart TD
+    A[Reviewed campaign sources] --> B[Discovery]
+    B --> C{Eligible moment?}
+    C -->|No| H[Report or hold]
+    C -->|Yes| D[Render candidate]
+    D --> E[Editorial inspection]
+    E --> F{Telegram approval}
+    F -->|Approved| G[Scheduled publication]
+    F -->|Rejected or absent| H
+    G --> J[Manual campaign submission]
+```
+
+| Component | Responsibility |
+| --- | --- |
+| Cloudflare Worker and D1 | Scheduling, workflow state and approval coordination |
+| Live clip service | Source discovery and candidate media processing |
+| Python media modules | Rendering and selection |
+| Telegram | Review, approval and operational notices |
+| Connected publishing platforms | Delivery after eligibility and approval checks |
+
+## Development and verification
+
+Run offline regression tests without publication credentials.
+
+```sh
+python -m pip install -r requirements-live.txt
+python -m unittest discover -s tests -v
+node --test cloudflare/worker.test.mjs cloudflare/connect.test.mjs
+```
+
+Python 3.11 and Node 22 match the check workflow. See [evaluation](docs/evaluation.md) for the test protocol and [GTA setup](GTA_SETUP.md) for operational configuration. Keep provider credentials outside Git. The broader content engine described in CONTENT_ENGINE.md is not evidence that every planned channel or autonomous workflow has been deployed.
+
 ## Start here
 
 - [GTA setup and operating guide](GTA_SETUP.md)
