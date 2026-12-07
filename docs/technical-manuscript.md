@@ -12,6 +12,15 @@ Short-form media production includes permission checks, candidate selection, ren
 
 Short-form media production includes permission checks, candidate selection, rendering, inspection and publication. Automating publication without controls can cause rights violations or incorrect delivery. The objective is to document the implemented software architecture and establish a reproducible evaluation protocol, not to assert independently demonstrated real-world effectiveness.
 
+### Related research — selected references
+
+Lee and See (2004) discuss appropriate reliance on automation, providing a conceptual basis for evaluating editorial approval boundaries. Amershi et al. (2019) offer human-AI interaction guidelines relevant to showing inspection outcomes, supporting rejection and correction, and communicating uncertainty. These references motivate review interface evaluation; neither establishes the bot's media quality or rights compliance.
+
+- Lee, J. D., & See, K. A. (2004). Trust in automation: Designing for appropriate reliance. https://doi.org/10.1518/hfes.46.1.50_30392
+- Amershi, S., et al. (2019). Guidelines for Human-AI Interaction. https://doi.org/10.1145/3290605.3300233
+
+This is a focused background discussion, not a systematic literature review.
+
 ## 2. System design and implementation
 
 Cloudflare Workers and D1 coordinate job state, Render and GitHub Actions support media processing, and Telegram supplies individual approval. A separate original-cartoon renderer composites reusable illustrations and narration into landscape and vertical outputs.
@@ -59,4 +68,4 @@ The project provides a prototype and a basis for further evaluation. Its softwar
 - [docs/portfolio-overview.md](https://github.com/kasanket64-prog/daily-video-bot/blob/main/docs/portfolio-overview.md)
 - [MUSIC_CPU_PILOT.md](https://github.com/kasanket64-prog/daily-video-bot/blob/main/MUSIC_CPU_PILOT.md)
 
-These are project sources, not an external literature review. Pin references to the archived revision and add verified scholarly sources before submitting a research manuscript. See the repository's release preparation checklist for author, rights, privacy and archive review. DOI and license remain pending.
+These are project sources, distinct from the selected scholarly references above. Pin repository references to the archived revision before submission. See the repository's release preparation checklist for author, rights, privacy and archive review. DOI and license remain pending.
