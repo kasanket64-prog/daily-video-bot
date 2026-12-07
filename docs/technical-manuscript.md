@@ -20,6 +20,25 @@ Cloudflare Workers and D1 coordinate job state, Render and GitHub Actions suppor
 
 The existing CPU music pilot reports a historical ten-second audio run of 101.33 seconds including loading/downloads and 14,260 MiB peak resident memory. Singing quality and reproducibility remain unverified. No new live posting or rendering experiment is claimed.
 
+### Historical CPU feasibility experiment
+
+The [music pilot](../MUSIC_CPU_PILOT.md) records a successful [November 4, 2026 workflow](https://github.com/kasanket64-prog/daily-video-bot/actions/runs/41806600631). The experiment used ACE-Step 2B turbo, CPU-only PyTorch, one ten-second sample and eight inference steps.
+
+| Recorded measure | Historical result |
+| --- | --- |
+| Audio duration | 10 seconds |
+| Sample rate | 48 kHz |
+| Elapsed including loading/download | 101.33 seconds |
+| Peak resident memory | 14,260 MiB |
+
+Weights were not pinned, exact singing quality was unreviewed and longer generation was untested. This is feasibility evidence, not a production throughput claim.
+
+### Cartoon rendering protocol
+
+The [cartoon guide](../CARTOON_PILOT.md) defines 24–60 five-second scenes, landscape episode and four-scene vertical highlight. The 30-second pilot self-check covers duration, dimensions, frames, audio, captions, motion and continuity. Run python cartoon_pilot.py --output pilot-output followed by python cartoon_selfcheck.py pilot-output in the documented Python 3.12 environment. External speech availability is a dependency. Inspect narration and visuals manually; no new render was performed for this manuscript.
+
+For future experiments, isolate authorized inputs, measure render time and peak memory, record dependencies and exact source revision, and test rejection and recovery without publishing credentials.
+
 ## 4. Evaluation methodology
 
 Use authorized fixed media to measure rendering completion, resource use and editorial agreement; test missing permission, denied approval, provider failures and duplicate events without live publishing credentials.
