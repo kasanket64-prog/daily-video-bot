@@ -1,5 +1,9 @@
 # (Project) Daily Video Bot — Content Automation
 
+[![README views](https://hits.sh/github.com/kasanket64-prog/daily-video-bot.svg?label=README%20views)](https://hits.sh/github.com/kasanket64-prog/daily-video-bot/)
+
+<sub>Third-party README hit counter; not GitHub unique visitors or historical traffic.</sub>
+
 [![Regression checks](https://github.com/kasanket64-prog/daily-video-bot/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/kasanket64-prog/daily-video-bot/actions/workflows/check.yml)
 [![Dependency audit](https://github.com/kasanket64-prog/daily-video-bot/actions/workflows/dependency-audit.yml/badge.svg?branch=main)](https://github.com/kasanket64-prog/daily-video-bot/actions/workflows/dependency-audit.yml)
 
