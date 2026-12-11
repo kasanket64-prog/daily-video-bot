@@ -982,6 +982,26 @@ const defaultLiveCreators = [
   {user:'lacy',name:'Lacy',clips_channel_id:'494543675',credit:liveCredit,campaign:'https://reachclipping.com/LACYGTA',facts:liveSourceFacts}
 ];
 
+export function validateLiveCreatorPolicy(item, existing = new Set()) {
+  const validHttps = value => {
+    if (typeof value !== 'string' || value.length > 500) return false;
+    try {
+      const url = new URL(value);
+      return url.protocol === 'https:' && !url.username && !url.password && Boolean(url.hostname);
+    } catch { return false; }
+  };
+  if (!item || typeof item !== 'object' || Array.isArray(item) || item.reuse_confirmed !== true ||
+      typeof item.user !== 'string' || !/^[a-z0-9_]{3,25}$/.test(item.user) || existing.has(item.user) ||
+      typeof item.name !== 'string' || !item.name.trim() || item.name.length > 40 || /[\r\n\u0000-\u001f]/.test(item.name) ||
+      typeof item.credit !== 'string' || !item.credit.trim() || item.credit.length > 200 || !item.credit.toLowerCase().includes(item.user) ||
+      typeof item.facts !== 'string' || !item.facts.trim() || item.facts.length > 4000) return null;
+  const campaignAllowed = item.joined_campaign === true && validHttps(item.campaign);
+  const permissionAllowed = item.permission_confirmed === true && validHttps(item.permission_evidence_url);
+  if (!campaignAllowed && !permissionAllowed) return null;
+  return { ...item, campaign: campaignAllowed ? item.campaign : null,
+    permission_evidence_url: permissionAllowed ? item.permission_evidence_url : null };
+}
+
 function liveCreatorsFor(env) {
   let additions;
   try {
@@ -990,16 +1010,9 @@ function liveCreatorsFor(env) {
   if (!Array.isArray(additions)) additions = [];
   const existing = new Set(defaultLiveCreators.map(item => item.user));
   const approved = additions.filter(item => {
-    if (!item || typeof item !== 'object' || Array.isArray(item) || item.reuse_confirmed !== true || item.joined_campaign !== true ||
-        typeof item.user !== 'string' || !/^[a-z0-9_]{3,25}$/.test(item.user) || existing.has(item.user) ||
-        typeof item.name !== 'string' || !item.name.trim() || item.name.length > 40 || /[\r\n\u0000-\u001f]/.test(item.name) ||
-        typeof item.credit !== 'string' || !item.credit.trim() || item.credit.length > 200 || !item.credit.toLowerCase().includes(item.user) ||
-        typeof item.facts !== 'string' || !item.facts.trim() || item.facts.length > 4000 ||
-        typeof item.campaign !== 'string' || item.campaign.length > 500) return false;
-    try {
-      const url = new URL(item.campaign);
-      if (url.protocol !== 'https:' || url.username || url.password || !url.hostname) return false;
-    } catch { return false; }
+    const policy = validateLiveCreatorPolicy(item, existing);
+    if (!policy) return false;
+    Object.assign(item, policy);
     existing.add(item.user);
     return true;
   }).slice(0, 20);
