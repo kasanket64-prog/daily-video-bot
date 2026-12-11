@@ -44,23 +44,41 @@ Keep credentials in Cloudflare Worker Secrets. Do not put Google, Meta, Telegram
 
 For Twitch-wide discovery, create a free Twitch developer application and add `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` as private environment secrets in the Render service. Do not commit them to GitHub or paste them into Telegram. Without these values, the service falls back to its existing reviewed creator feeds and cannot scan Twitch's game-wide GTA VI clips list.
 
-To add another creator after confirming that you joined the campaign and its written rules permit the planned edits and reposting, add a JSON array to the Cloudflare Worker variable `LIVE_CREATOR_POLICIES`. Each entry follows this shape (replace all examples with the actual campaign and source details):
+To add another creator, add a JSON array to the Cloudflare Worker variable `LIVE_CREATOR_POLICIES`. Use **either** a campaign that permits the planned edits and reposting, **or** explicit creator permission that you have verified. This allows YouTube-only clipping without joining a campaign.
+
+Campaign-based entry:
 
 ```json
 [
   {
     "user": "creator_twitch_login",
     "name": "Creator Display Name",
-    "credit": "Ad | #CampaignTag | twitch.tv/creator_twitch_login",
+    "credit": "twitch.tv/creator_twitch_login",
     "campaign": "https://example.com/campaign",
-    "facts": "Campaign-specific clip requirements and prohibited content.",
+    "facts": "Clip requirements and prohibited content.",
     "joined_campaign": true,
     "reuse_confirmed": true
   }
 ]
 ```
 
-The Worker ignores malformed entries and rejects duplicate logins, invalid links, and entries without both confirmation flags. Those flags are an operator attestation: only set them after joining and verifying the campaign's current terms. This setup does not automatically join campaigns or grant rights. Twitch clip IDs are alphanumeric slugs and are now accepted by the history and approval checks.
+Direct-permission entry (no campaign):
+
+```json
+[
+  {
+    "user": "creator_twitch_login",
+    "name": "Creator Display Name",
+    "credit": "twitch.tv/creator_twitch_login",
+    "facts": "Scope, duration, platforms, and any limits in the creator's permission.",
+    "permission_confirmed": true,
+    "permission_evidence_url": "https://example.com/permission-or-terms",
+    "reuse_confirmed": true
+  }
+]
+```
+
+The Worker rejects malformed entries, duplicate logins, non-HTTPS evidence links, and entries without a valid campaign or direct-permission basis. The confirmation flags are an operator attestation; set them only after verifying that permission covers downloading, editing, and publishing to YouTube. Instagram needs separate permission before it is enabled. A public stream URL or visible share menu alone is not evidence. The system does not automatically request or grant rights. Twitch clip IDs are alphanumeric slugs and are accepted by the history and approval checks.
 
 Use `GET /health` to confirm the Worker is reachable and the Render `/health` page to view its last run. In the Render status, `stage: clip_lookup` with zero deliveries means the service did not find a fresh eligible clip in that check; `stage: inspection` with held candidates means quality checks rejected them. A zero-view YouTube Short is not automatically proof of a broken upload; inspect its status and allow analytics time to update.
 
