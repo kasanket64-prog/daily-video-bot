@@ -170,7 +170,7 @@ def process_media(job, policy, history, source, folder, absolute, source_url, sl
         slot = slots.pop(0)
         metadata = dict(source_id=job["source_id"], creator=policy["user"], slot=slot, start=absolute+start,
             duration=length, batchDay=job["batchDay"], category="GTA 6 gameplay",
-            credit=policy["credit"], source_facts=policy["facts"], sources=[policy["campaign"], source_url],
+            credit=policy["credit"], source_facts=policy["facts"], sources=[policy.get("campaign") or policy.get("permission_evidence_url"), source_url],
             title=plan["title"], hook=plan["hook"],
             script="Editorial summary of the source highlight. " + plan["payoff"], clipLanguage="en",
             analysis=dict(angle=plan["payoff"][:240], audience="GTA VI viewers", story_arc=plan["payoff"][:240],
