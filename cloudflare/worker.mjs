@@ -891,8 +891,8 @@ async function tick(env) {
       const pinned = manual && job.run_id === manual.sha256 && meta.inspection?.passed && meta.inspection.sha256 === manual.sha256;
       const live = env.LIVE_WATCH_ENABLED === 'true' && meta.liveChannel && meta.liveChannel === env.LIVE_CHANNEL_ID;
       if (preview ? !pinned && !live : gta && !live && !pinned && !gtaCatalog(env).some(entry => entry.source_id === meta.source_id)) continue;
-      if (job.expires <= Date.now() / 1000) {
-        const done = await env.DB.prepare("UPDATE jobs SET status='expired' WHERE id=? AND status IN ('ready','pending','approved')").bind(job.id).run();
+      if (job.status !== 'approved' && job.expires <= Date.now() / 1000) {
+        const done = await env.DB.prepare("UPDATE jobs SET status='expired' WHERE id=? AND status IN ('ready','pending')").bind(job.id).run();
         if (done.meta.changes) await message(env, `Video ${job.id} expired. No further uploads will run.`);
         continue;
       }
