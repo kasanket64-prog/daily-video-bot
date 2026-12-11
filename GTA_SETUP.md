@@ -10,7 +10,9 @@ Discovery now checks Twitch's GTA VI game-wide clips feed for clips created in t
 
 - Keep the original stream sound and clear speech. Reject silent, garbled, unrelated, routine, or unfinished moments.
 - Select only a specific chaotic, surprising, or funny event with a comprehensible setup and payoff. Do not claim virality.
+- Prioritize live configured creators by current Twitch viewers and recent clip candidates by Twitch view count, then apply the same permission, originality, audio, and quality checks. This helps choose high-interest sources; it cannot guarantee reach.
 - Target an edit of at most 18 seconds, move the selected activity into roughly the first five seconds, show the complete payoff, and end with a brief event-specific viewer question. Both the Render live-stream path and the GitHub Actions clip path use this structure. Keep the creator's original stream audio; the question is on-screen text, not extra voiceover.
+- Use the clip-grounded hook in a bold high-contrast opening card. The same vertical frame becomes the custom YouTube cover, applied automatically after YouTube finishes processing the upload.
 - Keep the black-background layout, creator credit, and required campaign labels. Every candidate must pass inspection before Telegram delivery.
 - Each Telegram preview needs its own approval. No approval means no upload.
 - Approved GTA posts publish at the next 9:00 AM India time slot. Approval before 9:00 AM is queued for that morning; approval at or after 9:00 AM is queued for the next morning. If several are approved, each platform keeps its 10-minute spacing, so later posts follow the first in order.

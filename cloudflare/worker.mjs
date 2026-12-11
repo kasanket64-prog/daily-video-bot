@@ -799,6 +799,40 @@ async function publishYouTube(env, job, meta) {
   await updatePublishedNotice(env, await row(env, job.id));
 }
 
+async function applyReadyYoutubeThumbnails(env) {
+  if (!env.YOUTUBE_REFRESH_TOKEN || !env.YOUTUBE_CLIENT_ID || !env.YOUTUBE_CLIENT_SECRET) return;
+  const {results=[]}=await env.DB.prepare("SELECT id,youtube_id,metadata FROM jobs WHERE youtube_state='uploaded' AND youtube_id IS NOT NULL AND json_extract(metadata,'$.thumbnail.data') IS NOT NULL ORDER BY id LIMIT 5").all();
+  for (const job of results) {
+    const meta=JSON.parse(job.metadata);
+    try {
+      const token=await api('https://oauth2.googleapis.com/token',{method:'POST',body:new URLSearchParams({
+        client_id:env.YOUTUBE_CLIENT_ID,client_secret:env.YOUTUBE_CLIENT_SECRET,refresh_token:env.YOUTUBE_REFRESH_TOKEN,grant_type:'refresh_token'})});
+      const auth={Authorization:'Bearer '+token.access_token};
+      const processing=await api('https://www.googleapis.com/youtube/v3/videos?part=processingDetails&id='+encodeURIComponent(job.youtube_id),{headers:auth});
+      const state=processing.items?.[0]?.processingDetails?.processingStatus;
+      if(state==='failed'||state==='terminated') throw new Error('YouTube video processing failed');
+      if(state!=='succeeded') continue;
+      const image=bytes(meta.thumbnail.data);
+      const uploaded=await fetch('https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId='+encodeURIComponent(job.youtube_id),{
+        method:'POST',redirect:'manual',headers:{...auth,'Content-Type':'image/jpeg'},body:image});
+      if(!uploaded.ok) throw new Error('YouTube thumbnail upload failed');
+      delete meta.thumbnail.data;
+      meta.thumbnail.uploaded_at=new Date().toISOString();
+      await env.DB.prepare('UPDATE jobs SET metadata=? WHERE id=? AND youtube_id=? AND youtube_state=\'uploaded\'')
+        .bind(JSON.stringify(meta),job.id,job.youtube_id).run();
+    } catch {
+      meta.thumbnail.attempts=(meta.thumbnail.attempts||0)+1;
+      await env.DB.prepare('UPDATE jobs SET metadata=? WHERE id=? AND youtube_id=? AND youtube_state=\'uploaded\'')
+        .bind(JSON.stringify(meta),job.id,job.youtube_id).run();
+      if(meta.thumbnail.attempts>=3) {
+        const saved=await env.DB.prepare('INSERT OR IGNORE INTO settings(name,value) VALUES(?,?)')
+          .bind('youtube:thumbnail-failure:'+job.id,'notified').run();
+        if(saved.meta.changes) await message(env,`YouTube accepted ${job.id}, but its custom cover could not be set yet. The video stays uploaded; the bot will keep retrying.`);
+      }
+    }
+  }
+}
+
 async function publishInstagram(env, job, meta) {
   if (!uploadDestinations(meta,env).includes('instagram')) return;
   if (!env.INSTAGRAM_ACCESS_TOKEN || !env.INSTAGRAM_USER_ID || !env.META_API_VERSION || ['started', 'publishing', 'uploaded'].includes(job.instagram_state)) return;
@@ -881,6 +915,7 @@ async function tick(env) {
   const info = await telegram(env, 'getWebhookInfo', {});
   if (info.url !== env.WORKER_URL + '/telegram' || !info.allowed_updates?.includes('message')) await telegram(env, 'setWebhook', {
     url: env.WORKER_URL + '/telegram', secret_token: env.TELEGRAM_WEBHOOK_SECRET, allowed_updates: ['callback_query', 'message'] });
+  await applyReadyYoutubeThumbnails(env);
   const liveJobs = preview && env.LIVE_WATCH_ENABLED === 'true' ? (await env.DB.prepare("SELECT * FROM jobs WHERE json_extract(metadata,'$.liveChannel')=? AND status IN ('pending','approved') ORDER BY CASE WHEN status='approved' THEN 0 WHEN expires<=unixepoch() THEN 1 ELSE 2 END, expires, id LIMIT 5").bind(env.LIVE_CHANNEL_ID).all()).results : [];
   const jobs = preview ? [...(await Promise.all(reviews.map(reel => row(env, reel.id)))).filter(j => j && ['pending','approved'].includes(j.status)), ...liveJobs] : (await env.DB.prepare("SELECT * FROM jobs WHERE status IN ('ready','pending','approved') AND coalesce(json_extract(metadata,'$.gta'),0)=? AND ((coalesce(json_extract(metadata,'$.cartoon'),0)=1 AND ?=1) OR (coalesce(json_extract(metadata,'$.cartoon'),0)=0 AND ?=1)) AND (status != 'pending' OR expires <= unixepoch()) ORDER BY CASE WHEN expires <= unixepoch() THEN 0 WHEN status='ready' THEN 1 ELSE 2 END, ((rowid + unixepoch()/300) % 101), id LIMIT 5")
     .bind(Number(gta), Number(cartoonsEnabled), Number(gta || env.AUTOMATION_ENABLED === 'true')).all()).results;
@@ -1062,16 +1097,30 @@ async function liveRoute(request, env, path) {
     if (!policy || meta.source_facts !== policy.facts || meta.credit !== policy.credit || !validTwitchClipId.test(meta.source_id || '')) return json({error:'Unreviewed context'},403);
     return prepareShort(request,env,{...claims,liveSource:meta.source_id,liveCreator:policy});
   }
-  const match = /^\/live\/(inspect|preview)\/(\d{4}-\d{2}-\d{2}-g\d{2}-short)$/.exec(path);
+  const match = /^\/live\/(inspect|preview|cover)\/(\d{4}-\d{2}-\d{2}-g\d{2}-short)$/.exec(path);
   if (match) {
     const job = await row(env,match[2]);
     if (!job || job.run_id !== claims.run_id || JSON.parse(job.metadata).liveChannel !== env.LIVE_CHANNEL_ID) return json({error:'Wrong live job'},403);
+    if (match[1] === 'cover') {
+      const size=Number(request.headers.get('Content-Length'));
+      if(request.headers.get('Content-Type')!=='image/jpeg'||!Number.isInteger(size)||size<4||size>750_000) return json({error:'Invalid thumbnail'},413);
+      const image=new Uint8Array(await request.arrayBuffer());
+      if(image.byteLength!==size||image[0]!==0xff||image[1]!==0xd8||image[2]!==0xff||image.at(-2)!==0xff||image.at(-1)!==0xd9) return json({error:'Invalid JPEG'},400);
+      const meta=JSON.parse(job.metadata);
+      if(job.status!=='generating'||!meta.inspection?.passed||meta.thumbnail?.data) return json({error:'Thumbnail not accepted'},409);
+      let binary='';
+      for(let i=0;i<image.length;i+=0x8000) binary+=String.fromCharCode(...image.subarray(i,i+0x8000));
+      meta.thumbnail={mimeType:'image/jpeg',data:btoa(binary),sha256:Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',image)),b=>b.toString(16).padStart(2,'0')).join('')};
+      const saved=await env.DB.prepare("UPDATE jobs SET metadata=? WHERE id=? AND run_id=? AND status='generating'").bind(JSON.stringify(meta),match[2],claims.run_id).run();
+      if(!saved.meta.changes) return json({error:'Draft state changed'},409);
+      return json({received:true});
+    }
     return match[1] === 'inspect' ? inspectDraft(request,env,claims,match[2]) : acceptPreview(request,env,claims,match[2]);
   }
   if (path === '/live/report') {
     const input = await request.json();
     const count = name => Number.isInteger(input[name]) && input[name]>=0 && input[name]<=40 ? input[name] : 0;
-    const lookupStats = Object.fromEntries(['streams_checked','live_gta_streams','clip_listings','clip_entries','eligible_clips','lookup_failures']
+    const lookupStats = Object.fromEntries(['streams_checked','live_gta_streams','clip_listings','clip_entries','eligible_clips','lookup_failures','thumbnail_failures']
       .filter(name=>Number.isInteger(input[name])&&input[name]>=0&&input[name]<=40).map(name=>[name,input[name]]));
     const leads = Array.isArray(input.unreviewed_creators) ? input.unreviewed_creators.slice(0, 3).filter(item =>
       item && typeof item.name === 'string' && /^[A-Za-z0-9 _.-]{1,40}$/.test(item.name) &&
@@ -1099,6 +1148,10 @@ async function liveRoute(request, env, path) {
       const notice = await env.DB.prepare('INSERT OR IGNORE INTO settings(name,value) VALUES(?,?)')
         .bind('live:failure:'+day(),'notified').run();
       if (notice.meta.changes) await message(env,'The live clipper reached an error and will retry on the next cloud check. Failed clips stay out of the approval queue.');
+    } else if (count('thumbnail_failures') > 0) {
+      const notice = await env.DB.prepare('INSERT OR IGNORE INTO settings(name,value) VALUES(?,?)')
+        .bind('live:thumbnail-failure:'+day(),'notified').run();
+      if (notice.meta.changes) await message(env,'A clip was prepared for approval, but its custom cover could not be queued. The video remains available in Telegram and the upload will use YouTube’s default cover.');
     } else if (input.state === 'complete' && count('delivered') === 0) {
       const notice = await env.DB.prepare('INSERT OR IGNORE INTO settings(name,value) VALUES(?,?)')
         .bind('live:empty:'+day(),'notified').run();
