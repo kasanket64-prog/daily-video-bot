@@ -39,7 +39,6 @@ jobs:
       - name: Select a fresh candidate with reviewed footage
         env:
           SHORT_DRAFT_HISTORY: ${{ vars.SHORT_DRAFT_HISTORY }}
-          CLOUDFLARE_WORKER_URL: ${{ vars.CLOUDFLARE_WORKER_URL }}
           SHORT_TELEGRAM_ENABLED: ${{ vars.SHORT_TELEGRAM_ENABLED }}
         run: |
           if [[ "$(cat "$RUNNER_TEMP/reviewed-sources.json")" == '[]' ]]; then
