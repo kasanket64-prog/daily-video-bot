@@ -10,7 +10,7 @@ The active configured sources are KreekCraft, Clix, and Lacy. They are not a uni
 
 - Keep the original stream sound and clear speech. Reject silent, garbled, unrelated, routine, or unfinished moments.
 - Select only a specific chaotic, surprising, or funny event with a comprehensible setup and payoff. Do not claim virality.
-- Target an 18-second edit, move the selected activity into roughly the first five seconds, show the complete payoff, and end with a brief event-specific viewer question. Keep the creator's original stream audio; the question is on-screen text, not extra voiceover.
+- Target an edit of at most 18 seconds, move the selected activity into roughly the first five seconds, show the complete payoff, and end with a brief event-specific viewer question. Both the Render live-stream path and the GitHub Actions clip path use this structure. Keep the creator's original stream audio; the question is on-screen text, not extra voiceover.
 - Keep the black-background layout, creator credit, and required campaign labels. Every candidate must pass inspection before Telegram delivery.
 - Each Telegram preview needs its own approval. No approval means no upload.
 - Approved GTA posts publish at the next 9:00 AM India time slot. Approval before 9:00 AM is queued for that morning; approval at or after 9:00 AM is queued for the next morning. If several are approved, each platform keeps its 10-minute spacing, so later posts follow the first in order.
@@ -50,3 +50,8 @@ Use `GET /health` to confirm the Worker is reachable and the Render `/health` pa
 
 See [README](README.md) for the project overview and [CONTENT_ENGINE](CONTENT_ENGINE.md) for source-rights and review design.
 
+## Optional YouTube learning loop
+
+- The Worker can sync the last 28 days of YouTube performance once daily and use creator history from at least three published clips as a low-priority discovery preference. Quality, rights, and Telegram approval checks stay fixed.
+- To enable it, the YouTube refresh token must include `https://www.googleapis.com/auth/yt-analytics.readonly`; add that scope when reauthorizing the channel, save the resulting refresh token as `YOUTUBE_REFRESH_TOKEN`, then set the Cloudflare Worker variable `YOUTUBE_ANALYTICS_ENABLED=true`.
+- Analytics is disabled by default, and failures do not block clip discovery, previews, or uploads. Connection status shows `needs_permission` if Google rejects the read-only analytics request.

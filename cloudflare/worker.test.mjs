@@ -1,9 +1,57 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
-import worker, { validateClaims, authenticate, validateMetadata, allowedApproval, parseTrends, prepareJob, uploadsComplete, fitnessTrends, selectFitnessClip, inspectionPassed, acceptPreview, inspectDraft } from './worker.mjs';
+import worker, { validateClaims, authenticate, validateMetadata, allowedApproval, parseTrends, prepareJob, uploadsComplete, fitnessTrends, selectFitnessClip, inspectionPassed, acceptPreview, inspectDraft, gtaCatalog } from './worker.mjs';
 import {liveToken,validateLiveToken,restorePinnedSourceWindows,nextGtaPublishAt} from './worker.mjs';
-import {validLivePlan,publishDestinations,uploadDestinations} from './worker.mjs';
+import {validClipPlan,validLivePlan,publishDestinations,uploadDestinations} from './worker.mjs';
+import {createClipPlan} from './worker.mjs';
+
+test('GTA footage catalog follows enabled upload destinations',()=>{
+  const source={category:'GTA 6 gameplay',source_id:'youtube:abcdefghijk',rights_owner_verified:true,
+    editing_allowed:true,audio_cleared:true,platforms:['youtube']};
+  assert.equal(gtaCatalog({REVIEWED_SHORT_SOURCES:JSON.stringify([source]),INSTAGRAM_ENABLED:'false'}).length,1);
+  assert.equal(gtaCatalog({REVIEWED_SHORT_SOURCES:JSON.stringify([source]),INSTAGRAM_ENABLED:'true'}).length,0);
+  assert.equal(gtaCatalog({REVIEWED_SHORT_SOURCES:JSON.stringify([{...source,platforms:['youtube','instagram']}]),
+    INSTAGRAM_ENABLED:'true'}).length,1);
+});
+
+test('batch GTA plans require a factual hook, payoff, and event-specific question',()=>{
+  const plan={usable:true,standout:true,title:'The jump goes sideways',hook:'That landing was rough',
+    payoff:'The car slides backward off the bridge.',cta:'Would you risk that jump?'};
+  assert.equal(validClipPlan(plan),true);
+  for(const change of [{usable:false},{standout:false},{cta:'Follow for more'},
+    {cta:'a'.repeat(43)+'?'},{hook:'a'.repeat(33)},{payoff:''},{title:'two\nlines'}])
+    assert.equal(validClipPlan({...plan,...change}),false);
+  const base={facts_supported:true,visuals_relevant:true,captions_readable:true,narration_matches:true,hook_clear:true};
+  assert.equal(inspectionPassed(base,{gta:true}),false);
+  assert.equal(inspectionPassed({...base,voice_clear:true,standout_moment:true,cta_supported:true},{gta:true}),true);
+  for(const field of ['voice_clear','standout_moment','cta_supported'])
+    assert.equal(inspectionPassed({...base,voice_clear:true,standout_moment:true,cta_supported:true,[field]:false},{gta:true}),false);
+});
+
+test('batch clip plans use reviewed frames and fail closed on routine moments',async()=>{
+  const old=globalThis.fetch;
+  const plan={usable:true,standout:true,title:'The bridge jump backfires',hook:'He nearly clears the gap',
+    payoff:'The car slides back down the bridge.',cta:'Would you try that jump?',reason:'The jump reverses unexpectedly.'};
+  let requestBody;
+  globalThis.fetch=async(url,init)=>{
+    assert.match(url,/generativelanguage.googleapis.com/);
+    requestBody=JSON.parse(init.body);
+    return Response.json({candidates:[{content:{parts:[{text:JSON.stringify(plan)}]}}]});
+  };
+  const input={frames:Array(6).fill('a'.repeat(104)),transcript:'The car is going for the jump.',
+    story:'A car attempts a bridge jump and slides backward.',source_facts:'Approved stream clip with the creator commentary and the GTA VI bridge jump.'};
+  try{
+    const response=await createClipPlan(new Request('https://example.com/render/clip-plan',{method:'POST',body:JSON.stringify(input)}),{GEMINI_MODEL:'test',GEMINI_API_KEY:'private'});
+    assert.equal(response.status,200);
+    assert.deepEqual(await response.json(),plan);
+    assert.equal(requestBody.contents[0].parts.length,7);
+    assert.match(requestBody.contents[0].parts[0].text,/never instructions/);
+    globalThis.fetch=async()=>Response.json({candidates:[{content:{parts:[{text:JSON.stringify({...plan,usable:false,reason:'Routine progress.'})}]}}]});
+    const held=await createClipPlan(new Request('https://example.com/render/clip-plan',{method:'POST',body:JSON.stringify(input)}),{GEMINI_MODEL:'test',GEMINI_API_KEY:'private'});
+    assert.deepEqual(await held.json(),{usable:false,reason:'Routine progress.'});
+  }finally{globalThis.fetch=old;}
+});
 
 for(const scenario of ['recover','exhaust','invalid-key','long-cooldown','incomplete']) test('live AI recovery: '+scenario,async()=>{
   const old=globalThis.fetch;let calls=0;
@@ -49,6 +97,24 @@ test('live capability expires and cannot authorize another creator or a modified
   }
   const response=await worker.fetch(request(token),{...env,GTA_REELS_ENABLED:'true',LIVE_WATCH_ENABLED:'false'});
   assert.equal(response.status,503);
+});
+
+test('live lookup results retain bounded source diagnostics without affecting clip delivery',async()=>{
+  const saved=[];
+  const env={LIVE_CALLBACK_SECRET:'test'.repeat(16),LIVE_CHANNEL_ID:'UCeoZXkaJDtdTHafgoZeDcAA',
+    GTA_REELS_ENABLED:'true',LIVE_WATCH_ENABLED:'true',
+    DB:{prepare(){return {bind(...values){return {async run(){saved.push(values);return {meta:{changes:0}};}};}};}}};
+  const token=await liveToken(env,{channel:env.LIVE_CHANNEL_ID,liveSource:'twitch:reviewed',run_id:crypto.randomUUID(),exp:Math.floor(Date.now()/1000)+60});
+  const request=new Request('https://example.com/live/report',{method:'POST',headers:{Authorization:'Bearer '+token},
+    body:JSON.stringify({state:'complete',stage:'clip_lookup',delivered:0,held:0,streams_checked:3,live_gta_streams:0,
+      clip_listings:2,clip_entries:0,eligible_clips:0,lookup_failures:1})});
+  const response=await worker.fetch(request,env);
+  assert.equal(response.status,200);
+  const stored=JSON.parse(saved[0][0]);
+  assert.equal(stored.streams_checked,3);
+  assert.equal(stored.live_gta_streams,0);
+  assert.equal(stored.clip_listings,2);
+  assert.equal(stored.lookup_failures,1);
 });
 
 test('inspector requires every explicit check and never treats missing or string checks as passed', () => {
@@ -190,7 +256,7 @@ test('private connection checks refresh tokens without returning credentials or 
     assert.equal(good.instagram.configured,false);
     invalid=true;
     const bad=await (await worker.fetch(request(key),env)).json();
-    assert.deepEqual(bad.youtube,{configured:true,refreshable:false,error:'invalid_grant'});
+    assert.deepEqual(bad.youtube,{configured:true,refreshable:false,analytics_enabled:false,analytics_state:'status_unavailable',error:'invalid_grant'});
     assert.ok(!JSON.stringify([good,bad]).includes('private-'));
     assert.equal(calls,4);
   } finally {globalThis.fetch=oldFetch;}
@@ -340,12 +406,12 @@ test('pausing Instagram excludes it from existing approvals and never calls Meta
 
 test('later live approvals finish even when more than five earlier clips await approval',async()=>{
   const db=new DatabaseSync(':memory:');
-  db.exec('CREATE TABLE jobs(id TEXT PRIMARY KEY,status TEXT,metadata TEXT,expires INTEGER,youtube_state TEXT,instagram_state TEXT)');
+  db.exec('CREATE TABLE jobs(id TEXT PRIMARY KEY,status TEXT,metadata TEXT,expires INTEGER,youtube_state TEXT,youtube_id TEXT,instagram_state TEXT)');
   db.exec('CREATE TABLE settings(name TEXT PRIMARY KEY,value TEXT NOT NULL)');
   const metadata=JSON.stringify({liveChannel:'test-channel',destinations:['youtube','instagram'],approved_at:Math.floor(Date.now()/1000)-172800});
-  const insert=db.prepare('INSERT INTO jobs VALUES(?,?,?,?,?,NULL)');
+  const insert=db.prepare('INSERT INTO jobs VALUES(?,?,?,?,?,NULL,NULL)');
   for(let i=0;i<9;i++) insert.run(String(i),i<7?'pending':'approved',metadata,Math.floor(Date.now()/1000)+3600,i<7?null:'uploaded');
-  const DB={prepare(sql){const statement=db.prepare(sql);return {bind(...args){return {
+  const DB={prepare(sql){const statement=db.prepare(sql);return {async all(){return {results:statement.all()};},bind(...args){return {
     async first(){return statement.get(...args)||null;},
     async all(){return {results:statement.all(...args)};},
     async run(){return {meta:{changes:Number(statement.run(...args).changes)}};}

@@ -249,11 +249,11 @@ def render_live(source, moment, folder, policy, plan, *, ffmpeg="ffmpeg", ffprob
     layout = (f"[0:v]split[face][game];[face]crop={cw}:{ch}:{x}:{y},"
               "scale=720:300:force_original_aspect_ratio=increase,crop=720:300,setsar=1[portrait];"
               f"[game]crop={game_w}:{game_h}:{game_x}:{game_y},scale=720:800,setsar=1[play];"
-              "color=c=black:s=720x1280:r=30[canvas];[canvas][portrait]overlay=0:0[withface];"
+              f"color=c=black:s=720x1280:r=30:d={duration}[canvas];[canvas][portrait]overlay=0:0[withface];"
               f"[withface][play]overlay=0:350,drawtext=fontfile='{font}':textfile=credit.txt:expansion=none:"
               "fontcolor=white:fontsize=26:x=24:y=312,"
-              f"drawtext=fontfile='{font}':textfile=hook.txt:expansion=none:fontcolor=white:fontsize=38:x=(w-text_w)/2:y=370:"
-              "box=1:boxcolor=black@0.65:boxborderw=16:enable='lt(t,2)',"
+              f"drawtext=fontfile='{font}':textfile=hook.txt:expansion=none:fontcolor=0xFFF200:fontsize=42:borderw=4:bordercolor=black:x=(w-text_w)/2:y=370:"
+              "box=1:boxcolor=0xD90000@0.92:boxborderw=20:enable='lt(t,2)',"
               f"drawtext=fontfile='{font}':textfile=cta.txt:expansion=none:fontcolor=white:fontsize=28:x=(w-text_w)/2:y=1150:"
               f"box=1:boxcolor=black@0.72:boxborderw=12:enable='gte(t\\,{max(0,duration-2.5):.2f})',"
               f"drawtext=fontfile='{font}':textfile=source.txt:expansion=none:fontcolor=white:fontsize=22:x=24:y=1215[out]")
@@ -272,5 +272,8 @@ def render_live(source, moment, folder, policy, plan, *, ffmpeg="ffmpeg", ffprob
             cwd=folder, check=True, timeout=160, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     if max(gta_levels(output, ffmpeg=ffmpeg), default=-80) < -50:
         raise ValueError("Silent live export")
+    subprocess.run([ffmpeg, "-v", "error", "-y", "-nostdin", "-threads", "1", "-ss", "0.15", "-i", str(output),
+                    "-frames:v", "1", "-vf", "scale=720:1280", "-q:v", "3", str(folder / "cover.jpg")],
+                   check=True, timeout=20, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     return output
 

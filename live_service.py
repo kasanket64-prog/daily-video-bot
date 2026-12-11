@@ -4,7 +4,6 @@ from datetime import datetime, timezone
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import importlib.util
-from itertools import islice
 import json
 import math
 import os
@@ -77,6 +76,13 @@ class Quiet:
     warning = error = debug
 
 
+def metric(value):
+    try:
+        return max(0, int(float(value)))
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
 def ffmpeg(args, cwd):
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-nostdin", "-threads", "2",
                     "-filter_complex_threads", "2", *args], cwd=cwd, check=True,
@@ -119,7 +125,7 @@ def process_media(job, policy, history, source, folder, absolute, source_url, sl
             continue
         result["stage"] = "plan_frames"
         try:
-            frames, _ = live_evidence(source, start, length, width=640)
+            frames, audio = live_evidence(source, start, length, width=640)
         except subprocess.CalledProcessError:
             result["damaged_windows"] = result.get("damaged_windows", 0) + 1
             continue
@@ -129,7 +135,9 @@ def process_media(job, policy, history, source, folder, absolute, source_url, sl
         plan = None
         for attempt in range(2):
             try:
-                plan = post(job, "plan", {"creator": policy["user"], "frames": frames, "recent_events": recent})
+                plan = post(job, "plan", {"creator": policy["user"], "frames": frames,
+                                           "audio": audio, "recent_events": recent,
+                                           "learning": job.get("learning", [])})
                 break
             except HTTPError as error:
                 if getattr(error, "gateway", None) != "Gemini" or getattr(error, "provider_status", None) not in (429, 500, 502, 503, 504):
@@ -152,7 +160,7 @@ def process_media(job, policy, history, source, folder, absolute, source_url, sl
             script="Editorial summary of the source highlight. " + plan["payoff"], clipLanguage="en",
             analysis=dict(angle=plan["payoff"][:240], audience="GTA VI viewers", story_arc=plan["payoff"][:240],
                 emotion="Surprise", sound_plan="Original synchronized stream commentary and gameplay audio",
-                cta=plan["cta"]))
+                cta=plan["cta"]), highlight_type=plan["highlight_type"])
         result["stage"] = "reservation"
         reservation = post(job, "short", metadata)
         if reservation.get("skip"):
@@ -166,6 +174,12 @@ def process_media(job, policy, history, source, folder, absolute, source_url, sl
         history.append({**metadata, "id": reservation["id"]})
         if approved.get("passed") is True:
             result["stage"] = "delivery"
+            cover = folder / "cover.jpg"
+            if cover.is_file() and cover.stat().st_size <= 750_000:
+                try:
+                    post(job, "cover/" + reservation["id"], cover.read_bytes(), "image/jpeg")
+                except Exception:
+                    result["thumbnail_failures"] = result.get("thumbnail_failures", 0) + 1
             post(job, "preview/" + reservation["id"], raw, "video/mp4")
             result["delivered"] += 1
             return True
@@ -200,28 +214,35 @@ def recent_clips(client, job, policy, history, seen, result, deadline):
     except Exception:
         result["lookup_failures"] = result.get("lookup_failures", 0) + 1
         return
+    result["clip_listings"] = result.get("clip_listings", 0) + 1
+    entries = listing.get("entries", [])
+    result["clip_entries"] = result.get("clip_entries", 0) + len(entries)
     used = {x.get("source_id") for x in history} | seen
     cutoff = max(datetime(2026, 11, 18, tzinfo=timezone.utc).timestamp(), time.time()-86400)
     checked = 0
-    for entry in islice(listing.get("entries", []), 20):
+    entries = sorted(entries, key=lambda entry: (
+        metric(entry.get("view_count")), metric(entry.get("timestamp"))), reverse=True)[:20]
+    for entry in entries:
         if time.monotonic() >= deadline or checked >= 2:
             break
         clip_id = str(entry.get("id", ""))
         url = entry.get("url", "")
         source_id = "twitch:" + clip_id
-        if (not re.fullmatch(r"[0-9]{9,20}", clip_id) or source_id in used
+        if (not re.fullmatch(r"[A-Za-z0-9_-]{5,100}", clip_id) or source_id in used
                 or not re.fullmatch(r"https://www\.twitch\.tv/" + policy["user"] + r"/clip/[A-Za-z0-9_-]+", url)):
             continue
         checked += 1
         try:
             clip = client.extract_info(url, download=False)
         except Exception:
+            result["lookup_failures"] = result.get("lookup_failures", 0) + 1
             continue
         eligible = (str(clip.get("id")) == clip_id and str(clip.get("channel_id")) == policy["clips_channel_id"]
             and isinstance(clip.get("timestamp"), (int, float)) and cutoff <= clip["timestamp"] <= time.time()+300
             and any(str(c).casefold() in ("grand theft auto vi", "grand theft auto 6", "gta vi", "gta 6") for c in clip.get("categories", []))
             and isinstance(clip.get("duration"), (int, float)) and 12 <= clip["duration"] <= 90)
         if eligible:
+            result["eligible_clips"] = result.get("eligible_clips", 0) + 1
             yield clip, url
         else:
             post(job, "clip-history", {"creator": policy["user"], "source_id": source_id})
@@ -230,7 +251,9 @@ def recent_clips(client, job, policy, history, seen, result, deadline):
 
 def run(job):
     global last_result
-    result = {"delivered": 0, "held": 0, "state": "complete", "stage": "lookup"}
+    result = {"delivered": 0, "held": 0, "state": "complete", "stage": "lookup",
+              "streams_checked": 0, "live_gta_streams": 0, "clip_listings": 0,
+              "clip_entries": 0, "eligible_clips": 0, "lookup_failures": 0}
     try:
         history = post(job, "short-history", {})
         slots = [n for n in range(1, 41) if not any(x["id"] == job["batchDay"] + f"-g{n:02d}-short" for x in history)]
@@ -242,6 +265,7 @@ def run(job):
         seen = set(post(job, "clip-history", {})) if any(p.get("clips_channel_id") for p in creators) else set()
         # Finish before the signed callback expires, including bounded AI retries.
         deadline = time.monotonic() + 600
+        candidates = []
         for policy in creators:
             user = policy.get("user")
             if user not in ("clix", "kreekcraft", "lacy") or time.monotonic() >= deadline:
@@ -249,24 +273,38 @@ def run(job):
             result["stage"] = "lookup"
             with YoutubeDL({"quiet": True, "logger": Quiet(), "socket_timeout": 10,
                             "retries": 0, "extractor_retries": 0}) as client:
+                result["streams_checked"] += 1
                 try:
                     stream = client.extract_info("https://www.twitch.tv/" + user, download=False)
                 except Exception:
+                    result["lookup_failures"] += 1
                     stream = None
+                live_stream = None
                 if (stream and stream.get("is_live") and stream.get("uploader_id", "").casefold() == user
                         and re.search(r"GTA\s*(6|VI)\b", stream.get("description", "") + stream.get("title", ""), re.I)
                         and re.fullmatch(r"[0-9]{9,20}", str(stream.get("id", "")))):
-                    capture_media(job, policy, history, stream, "https://www.twitch.tv/" + user, slots, result, deadline, live=True)
-                if result["delivered"] or not slots:
-                    break
-                if policy.get("clips_channel_id"):
-                    for clip, url in recent_clips(client, job, policy, history, seen, result, deadline):
-                        complete = capture_media(job, policy, history, clip, url, slots, result, deadline, live=False)
-                        if complete:
-                            post(job, "clip-history", {"creator": user, "source_id": "twitch:" + str(clip["id"])})
-                            seen.add("twitch:" + str(clip["id"]))
-                        if result["delivered"] or not slots:
-                            break
+                    live_stream = stream
+                    result["live_gta_streams"] += 1
+                candidates.append((metric((live_stream or {}).get("concurrent_view_count")), policy, live_stream))
+        candidates.sort(key=lambda item: item[0], reverse=True)
+        for _, policy, stream in candidates:
+            user = policy["user"]
+            if stream:
+                result["stage"] = "capture"
+                capture_media(job, policy, history, stream, "https://www.twitch.tv/" + user, slots, result, deadline, live=True)
+            if result["delivered"] or not slots:
+                break
+            if not policy.get("clips_channel_id") or time.monotonic() >= deadline:
+                continue
+            with YoutubeDL({"quiet": True, "logger": Quiet(), "socket_timeout": 10,
+                            "retries": 0, "extractor_retries": 0}) as client:
+                for clip, url in recent_clips(client, job, policy, history, seen, result, deadline):
+                    complete = capture_media(job, policy, history, clip, url, slots, result, deadline, live=False)
+                    if complete:
+                        post(job, "clip-history", {"creator": user, "source_id": "twitch:" + str(clip["id"])})
+                        seen.add("twitch:" + str(clip["id"]))
+                    if result["delivered"] or not slots:
+                        break
             if result["delivered"] or not slots:
                 break
     except Exception as error:

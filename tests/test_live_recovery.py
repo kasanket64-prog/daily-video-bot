@@ -7,6 +7,21 @@ import live_service as service
 
 
 class LiveRecoveryTests(unittest.TestCase):
+    def test_empty_lookup_reports_why_no_clip_was_created(self):
+        client = MagicMock()
+        client.__enter__.return_value.extract_info.return_value = {"is_live": False}
+        job = {"batchDay": "2026-11-22", "creators": [{"user": "kreekcraft"}]}
+        self.assertTrue(service.lock.acquire(blocking=False))
+        with (patch.object(service, "YoutubeDL", return_value=client),
+              patch.object(service, "post", return_value=[])):
+            service.run(job)
+        self.assertFalse(service.lock.locked())
+        self.assertEqual(service.last_result["streams_checked"], 1)
+        self.assertEqual(service.last_result["live_gta_streams"], 0)
+        self.assertEqual(service.last_result["clip_listings"], 0)
+        self.assertEqual(service.last_result["eligible_clips"], 0)
+        self.assertEqual(service.last_result["lookup_failures"], 0)
+
     def run_job(self, frame_results, render_error=None):
         calls=[]
         def post(job,route,data,content_type="application/json"):
@@ -14,6 +29,7 @@ class LiveRecoveryTests(unittest.TestCase):
             if route=="short-history": return []
             if route=="plan": return {"usable":True,"standout":True,"highlight_type":"escape",
                 "title":"The car flips and escapes","hook":"Watch the escape","payoff":"The car flips and escapes",
+                "cta":"Would you risk that escape?",
                 "facecam":{"x":0,"y":0,"w":.3,"h":.4}}
             if route=="short": return {"id":"2026-11-22-g01-short"}
             return {"passed":True}
