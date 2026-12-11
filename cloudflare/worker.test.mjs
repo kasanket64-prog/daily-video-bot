@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import worker, { validateClaims, authenticate, validateMetadata, allowedApproval, parseTrends, prepareJob, uploadsComplete, fitnessTrends, selectFitnessClip, inspectionPassed, acceptPreview, inspectDraft } from './worker.mjs';
 import {liveToken,validateLiveToken,restorePinnedSourceWindows,nextGtaPublishAt} from './worker.mjs';
-import {validClipPlan,validLivePlan,publishDestinations,uploadDestinations} from './worker.mjs';
+import {validClipPlan,validLivePlan,publishDestinations,uploadDestinations,validateLiveCreatorPolicy} from './worker.mjs';
 import {createClipPlan} from './worker.mjs';
 
 test('batch GTA plans require a factual hook, payoff, and event-specific question',()=>{
@@ -566,4 +566,19 @@ test('a pinned edit receives only its deployer-reviewed source interval without 
   const reel={id:'2026-11-21-g39-short',sha256:'b'.repeat(64),metadata:{source_window:{start:1795250845,span:180}}};
   await restorePinnedSourceWindows({DB,OWNER_REVIEW_REEL:[reel,{...reel,sha256:'wrong'},{...reel,metadata:{source_window:{start:2,span:999}}}]});
   assert.deepEqual(writes,[[1795250845,180,reel.id,reel.sha256]]);
+});
+
+test('creator reuse can be verified directly without campaign enrollment', () => {
+  const base={user:'newcreator',name:'New Creator',credit:'twitch.tv/newcreator',
+    facts:'Written permission allows clipping and YouTube publishing.',reuse_confirmed:true};
+  assert.equal(validateLiveCreatorPolicy({...base,permission_confirmed:true,
+    permission_evidence_url:'https://creator.example/terms'}).campaign,null);
+  assert.equal(validateLiveCreatorPolicy({...base,joined_campaign:true,
+    campaign:'https://campaign.example/rules'}).permission_evidence_url,null);
+  for(const entry of [
+    {...base},
+    {...base,permission_confirmed:true,permission_evidence_url:'http://creator.example/terms'},
+    {...base,permission_confirmed:true,permission_evidence_url:'https://creator.example/terms',reuse_confirmed:false},
+    {...base,permission_confirmed:true,permission_evidence_url:'https://creator.example/terms',user:'clix'}
+  ]) assert.equal(validateLiveCreatorPolicy(entry),null);
 });
