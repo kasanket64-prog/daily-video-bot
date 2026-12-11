@@ -189,6 +189,14 @@ def process_media(job, policy, history, source, folder, absolute, source_url, sl
         history.append({**metadata, "id": reservation["id"]})
         if approved.get("passed") is True:
             result["stage"] = "delivery"
+            cover = folder / "cover.jpg"
+            if cover.is_file() and cover.stat().st_size <= 750_000:
+                try:
+                    post(job, "cover/" + reservation["id"], cover.read_bytes(), "image/jpeg")
+                except Exception:
+                    result["thumbnail_failures"] = result.get("thumbnail_failures", 0) + 1
+            else:
+                result["thumbnail_failures"] = result.get("thumbnail_failures", 0) + 1
             post(job, "preview/" + reservation["id"], raw, "video/mp4")
             result["delivered"] += 1
             return True
@@ -239,6 +247,10 @@ def recent_clips(client, job, policy, history, seen, result, deadline):
             record_lookup_failure(result, "clip_listing_entries", error)
             return
     result["clip_entries"] = result.get("clip_entries", 0) + len(entries)
+    entries = sorted(entries, key=lambda entry: (
+        entry.get("view_count", 0) if isinstance(entry, dict) and type(entry.get("view_count")) is int else 0,
+        entry.get("timestamp", 0) if isinstance(entry, dict) and type(entry.get("timestamp")) in (int, float) else 0),
+        reverse=True)
     history_items = history if isinstance(history, (list, tuple)) else []
     used = {x.get("source_id") for x in history_items if isinstance(x, dict)}
     if isinstance(seen, set):
@@ -431,13 +443,16 @@ def run(job):
         result["streams_checked"] = len(valid_creators)
         game_id = None
         live_users = set()
+        live_viewers = {}
         if valid_creators:
             try:
                 game_id = gta_game_id()
                 streams = twitch_json("streams", {"user_login": [policy["user"] for policy in valid_creators],
                                                    "game_id": game_id, "type": "live"})
-                live_users = {str(stream.get("user_login", "")).casefold() for stream in streams
-                              if stream.get("game_id") == game_id}
+                live_viewers = {str(stream.get("user_login", "")).casefold():
+                                stream.get("viewer_count", 0) if type(stream.get("viewer_count")) is int else 0
+                                for stream in streams if stream.get("game_id") == game_id}
+                live_users = set(live_viewers)
             except Exception as error:
                 record_lookup_failure(result, "live_stream_lookup", error)
                 # If Helix is temporarily unavailable, retain the old reviewed-source
@@ -447,7 +462,8 @@ def run(job):
         if live_users:
             with YoutubeDL({"quiet": True, "logger": Quiet(), "socket_timeout": 10,
                             "retries": 0, "extractor_retries": 0}) as client:
-                for policy in valid_creators:
+                for policy in sorted(valid_creators,
+                                     key=lambda item: live_viewers.get(item["user"].casefold(), 0), reverse=True):
                     user = policy["user"]
                     if user.casefold() not in live_users or time.monotonic() >= deadline:
                         continue

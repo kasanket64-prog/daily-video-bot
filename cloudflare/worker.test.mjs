@@ -379,12 +379,15 @@ test('pausing Instagram excludes it from existing approvals and never calls Meta
 
 test('later live approvals finish even when more than five earlier clips await approval',async()=>{
   const db=new DatabaseSync(':memory:');
-  db.exec('CREATE TABLE jobs(id TEXT PRIMARY KEY,status TEXT,metadata TEXT,expires INTEGER,youtube_state TEXT,instagram_state TEXT)');
+  db.exec('CREATE TABLE jobs(id TEXT PRIMARY KEY,status TEXT,metadata TEXT,expires INTEGER,youtube_state TEXT,youtube_id TEXT,instagram_state TEXT)');
   db.exec('CREATE TABLE settings(name TEXT PRIMARY KEY,value TEXT NOT NULL)');
   const metadata=JSON.stringify({liveChannel:'test-channel',destinations:['youtube','instagram'],approved_at:Math.floor(Date.now()/1000)-172800});
-  const insert=db.prepare('INSERT INTO jobs VALUES(?,?,?,?,?,NULL)');
-  for(let i=0;i<9;i++) insert.run(String(i),i<7?'pending':'approved',metadata,Math.floor(Date.now()/1000)+3600,i<7?null:'uploaded');
-  const DB={prepare(sql){const statement=db.prepare(sql);return {bind(...args){return {
+  const insert=db.prepare('INSERT INTO jobs VALUES(?,?,?,?,?,?,NULL)');
+  for(let i=0;i<9;i++) {
+    const details=i===7?JSON.stringify({...JSON.parse(metadata),thumbnail:{mimeType:'image/jpeg',data:Buffer.from([0xff,0xd8,0xff,0xd9]).toString('base64')}}):metadata;
+    insert.run(String(i),i<7?'pending':'approved',details,Math.floor(Date.now()/1000)+3600,i<7?null:'uploaded',i<7?null:'youtube-'+i);
+  }
+  const DB={prepare(sql){const statement=db.prepare(sql);return {async all(){return {results:statement.all()};},bind(...args){return {
     async first(){return statement.get(...args)||null;},
     async all(){return {results:statement.all(...args)};},
     async run(){return {meta:{changes:Number(statement.run(...args).changes)}};}
@@ -393,11 +396,23 @@ test('later live approvals finish even when more than five earlier clips await a
     YOUTUBE_CLIENT_ID:'test-client',YOUTUBE_CLIENT_SECRET:'test-secret',YOUTUBE_REFRESH_TOKEN:'test-refresh',
     INSTAGRAM_ENABLED:'false',TELEGRAM_BOT_TOKEN:'test',TELEGRAM_WEBHOOK_SECRET:'test',WORKER_URL:'https://bot.example.com'};
   const old=globalThis.fetch;
-  globalThis.fetch=async url=>{assert.equal(url,'https://api.telegram.org/bottest/getWebhookInfo');return Response.json({ok:true,result:{url:env.WORKER_URL+'/telegram',allowed_updates:['callback_query','message']}});};
+  let thumbnailUploads=0;
+  globalThis.fetch=async(url,init)=>{
+    if(url==='https://api.telegram.org/bottest/getWebhookInfo') return Response.json({ok:true,result:{url:env.WORKER_URL+'/telegram',allowed_updates:['callback_query','message']}});
+    if(url==='https://oauth2.googleapis.com/token') return Response.json({access_token:'test-access'});
+    if(url==='https://www.googleapis.com/youtube/v3/videos?part=processingDetails&id=youtube-7') return Response.json({items:[{processingDetails:{processingStatus:'succeeded'}}]});
+    assert.equal(url,'https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=youtube-7');
+    assert.equal(init.headers['Content-Type'],'image/jpeg');
+    thumbnailUploads++;return Response.json({items:[]});
+  };
   try{
     let task;await worker.scheduled(null,env,{waitUntil(promise){task=promise;}});await task;
     assert.equal(db.prepare("SELECT count(*) AS count FROM jobs WHERE status='published'").get().count,2);
     assert.equal(db.prepare("SELECT count(*) AS count FROM jobs WHERE status='pending'").get().count,7);
+    assert.equal(thumbnailUploads,1);
+    const saved=JSON.parse(db.prepare("SELECT metadata FROM jobs WHERE id='7'").get().metadata);
+    assert.equal(typeof saved.thumbnail.uploaded_at,'string');
+    assert.equal('data' in saved.thumbnail,false);
   }finally{globalThis.fetch=old;db.close();}
 });
 
