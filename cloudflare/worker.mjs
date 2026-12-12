@@ -1187,10 +1187,22 @@ async function liveRoute(request, env, path) {
       }
     }
     if (leads.length) {
-      const notice = await env.DB.prepare('INSERT OR IGNORE INTO settings(name,value) VALUES(?,?)')
-        .bind('live:discovery-leads-v2:'+day(),'notified').run();
-      if (notice.meta.changes) await message(env,'Multi-category clip leads found. These are discovery leads only: only GTA VI clips from cleared creators can currently enter automatic clipping. Other categories and uncleared sources were not downloaded or sent for approval. Confirm reuse permission before clearing a source:\n' +
-        leads.map(item=>'• ['+(item.category || 'Category unknown')+'] '+item.name+(item.title?' — '+item.title:'')+': '+item.url).join('\n'));
+      const legacyNotice = await env.DB.prepare('SELECT value FROM settings WHERE name=?')
+        .bind('live:discovery-leads-v2:'+day()).first();
+      if (!legacyNotice) {
+        for (const item of leads) {
+          const clipId = item.url.match(/(?:\/clip\/|clips\.twitch\.tv\/)([A-Za-z0-9_-]{5,40})$/)?.[1];
+          if (!clipId) continue;
+          const noticeKey = 'live:discovery-lead-v3:'+day()+':'+clipId;
+          const alreadySent = await env.DB.prepare('SELECT value FROM settings WHERE name=?').bind(noticeKey).first();
+          if (alreadySent) continue;
+          await message(env,'Multi-category discovery lead. This is a lead only; only cleared GTA VI clips can currently enter automatic editing. Other categories and uncleared sources were not downloaded or sent for video approval. Confirm reuse permission before clearing a source.\\n' +
+            'Category: '+(item.category || 'Category unknown')+'\\nCreator: '+item.name+
+            (item.title?'\\nTitle: '+item.title:'')+'\\nClip: '+item.url);
+          await env.DB.prepare('INSERT OR IGNORE INTO settings(name,value) VALUES(?,?)')
+            .bind(noticeKey,'notified').run();
+        }
+      }
     }
     return json({received:true});
   }

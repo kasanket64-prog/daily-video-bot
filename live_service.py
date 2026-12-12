@@ -398,6 +398,7 @@ def global_recent_clips(client, job, creators, history, seen, result, deadline, 
                     known_clip_ids.add(item.get("id"))
     clips.sort(key=lambda pair: pair[0].get("view_count", 0) if type(pair[0].get("view_count")) is int else 0, reverse=True)
     leads = []
+    lead_categories = set()
     checked = 0
     for item, category in clips:
         if time.monotonic() >= deadline or checked >= 12:
@@ -417,9 +418,11 @@ def global_recent_clips(client, job, creators, history, seen, result, deadline, 
         policy = allowed_ids.get(broadcaster_id)
         # The live renderer currently inspects gameplay only; other categories stay discovery leads.
         if policy is None or category != "Grand Theft Auto VI":
-            if isinstance(creator_name, str) and re.fullmatch(r"[A-Za-z0-9 _.-]{1,40}", creator_name) and len(leads) < 12:
+            if (category not in lead_categories and isinstance(creator_name, str)
+                    and re.fullmatch(r"[A-Za-z0-9 _.-]{1,40}", creator_name) and len(leads) < 12):
                 leads.append({"name": creator_name, "url": url, "category": category,
                               "title": str(item.get("title", ""))[:120]})
+                lead_categories.add(category)
             continue
         checked += 1
         try:
