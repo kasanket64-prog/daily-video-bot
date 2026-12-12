@@ -332,7 +332,7 @@ def gta_game_id():
     return game["id"]
 
 
-DISCOVERY_CATEGORIES = ("Grand Theft Auto VI", "Grand Theft Auto V", "Fortnite", "Minecraft", "Roblox", "Just Chatting")
+DISCOVERY_CATEGORIES = ("Grand Theft Auto VI", "Just Chatting")
 
 
 def global_recent_clips(client, job, creators, history, seen, result, deadline, game_id=None):
@@ -340,12 +340,16 @@ def global_recent_clips(client, job, creators, history, seen, result, deadline, 
     result["stage"] = "clip_lookup"
     started_at = datetime.fromtimestamp(time.time()-7*86400, timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
     try:
-        games = twitch_json("games", {"name": DISCOVERY_CATEGORIES})
-        game_ids = {str(item.get("name", "")).casefold(): str(item["id"])
-                    for item in games if isinstance(item, dict) and isinstance(item.get("id"), str)}
-        categories = {name: game_ids[name.casefold()] for name in DISCOVERY_CATEGORIES if name.casefold() in game_ids}
+        games = twitch_json("games/top", {"first": 8})
+        games.extend(twitch_json("games", {"name": DISCOVERY_CATEGORIES}))
+        game_ids = {}
+        for item in games:
+            if (isinstance(item, dict) and isinstance(item.get("id"), str)
+                    and isinstance(item.get("name"), str) and len(item["name"]) <= 40):
+                game_ids.setdefault(item["name"].casefold(), (item["name"], item["id"]))
+        categories = {name: game_id for name, game_id in game_ids.values()}
         if not categories:
-            raise ValueError("Twitch returned no configured content categories")
+            raise ValueError("Twitch returned no content categories")
     except Exception as error:
         record_lookup_failure(result, "global_clip_lookup", error)
         return
