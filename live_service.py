@@ -332,34 +332,54 @@ def gta_game_id():
     return game["id"]
 
 
+DISCOVERY_CATEGORIES = ("Grand Theft Auto VI", "Grand Theft Auto V", "Fortnite", "Minecraft", "Roblox", "Just Chatting")
+
+
 def global_recent_clips(client, job, creators, history, seen, result, deadline, game_id=None):
-    """Discover popular recent GTA VI clips game-wide; only render previously cleared creators."""
+    """Discover popular clips across game and comedy categories; render only cleared GTA VI sources."""
     result["stage"] = "clip_lookup"
+    started_at = datetime.fromtimestamp(time.time()-7*86400, timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
     try:
-        game_id = game_id or gta_game_id()
-        started_at = datetime.fromtimestamp(time.time()-7*86400, timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
-        clips = twitch_json("clips", {"game_id": game_id, "first": 100, "started_at": started_at})
+        games = twitch_json("games", {"name": DISCOVERY_CATEGORIES})
+        game_ids = {str(item.get("name", "")).casefold(): str(item["id"])
+                    for item in games if isinstance(item, dict) and isinstance(item.get("id"), str)}
+        categories = {name: game_ids[name.casefold()] for name in DISCOVERY_CATEGORIES if name.casefold() in game_ids}
+        if not categories:
+            raise ValueError("Twitch returned no configured content categories")
     except Exception as error:
         record_lookup_failure(result, "global_clip_lookup", error)
         return
+    clips = []
+    for category, category_id in categories.items():
+        if time.monotonic() >= deadline:
+            break
+        try:
+            found = twitch_json("clips", {"game_id": category_id, "first": 100, "started_at": started_at})
+        except Exception as error:
+            record_lookup_failure(result, "global_clip_lookup", error)
+            continue
+        result["clip_listings"] = result.get("clip_listings", 0) + 1
+        result["clip_entries"] = result.get("clip_entries", 0) + len(found)
+        clips.extend((item, category) for item in found if isinstance(item, dict))
+    if not categories:
+        return
     result["global_discovery_available"] = True
-    result["clip_listings"] = result.get("clip_listings", 0) + 1
-    result["clip_entries"] = result.get("clip_entries", 0) + len(clips)
     used = {x.get("source_id") for x in history if isinstance(x, dict)}
     if isinstance(seen, set):
         used.update(x for x in seen if isinstance(x, str))
     by_user = {p["user"].casefold(): p for p in creators if isinstance(p, dict) and isinstance(p.get("user"), str)}
-    # Add each reviewed creator's own recent clips so the game-wide top page cannot hide them.
     allowed_ids = {}
-    try:
-        users = twitch_json("users", {"login": [policy["user"] for policy in by_user.values()]})
-        for user in users:
-            policy = by_user.get(str(user.get("login", "")).casefold())
-            if policy and isinstance(user.get("id"), str):
-                allowed_ids[user["id"]] = policy
-    except Exception as error:
-        record_lookup_failure(result, "broadcaster_lookup", error)
-    known_clip_ids = {clip.get("id") for clip in clips if isinstance(clip, dict)}
+    if by_user:
+        try:
+            users = twitch_json("users", {"login": [policy["user"] for policy in by_user.values()]})
+            for user in users:
+                policy = by_user.get(str(user.get("login", "")).casefold())
+                if policy and isinstance(user.get("id"), str):
+                    allowed_ids[user["id"]] = policy
+        except Exception as error:
+            record_lookup_failure(result, "broadcaster_lookup", error)
+    # Recent clips from configured creators are added even when they fall below the global chart.
+    known_clip_ids = {item.get("id") for item, _ in clips}
     for broadcaster_id in allowed_ids:
         if time.monotonic() >= deadline:
             break
@@ -370,36 +390,36 @@ def global_recent_clips(client, job, creators, history, seen, result, deadline, 
             continue
         result["clip_listings"] = result.get("clip_listings", 0) + 1
         result["clip_entries"] = result.get("clip_entries", 0) + len(creator_clips)
-        for clip in creator_clips:
-            clip_id = clip.get("id") if isinstance(clip, dict) else None
-            if isinstance(clip_id, str) and clip_id not in known_clip_ids:
-                clips.append(clip)
-                known_clip_ids.add(clip_id)
-    clips.sort(key=lambda clip: clip.get("view_count", 0) if isinstance(clip, dict) and type(clip.get("view_count")) is int else 0, reverse=True)
+        for item in creator_clips:
+            if isinstance(item, dict) and item.get("id") not in known_clip_ids:
+                category = next((name for name, category_id in categories.items() if item.get("game_id") == category_id), None)
+                if category:
+                    clips.append((item, category))
+                    known_clip_ids.add(item.get("id"))
+    clips.sort(key=lambda pair: pair[0].get("view_count", 0) if type(pair[0].get("view_count")) is int else 0, reverse=True)
     leads = []
     checked = 0
-    for item in clips:
+    for item, category in clips:
         if time.monotonic() >= deadline or checked >= 12:
             break
-        if not isinstance(item, dict):
-            continue
         clip_id = item.get("id")
         broadcaster_id = item.get("broadcaster_id")
-        title = item.get("title")
         creator_name = item.get("broadcaster_name")
         url = item.get("url", "")
         if (not isinstance(clip_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{5,40}", clip_id)
-                or not isinstance(broadcaster_id, str) or not isinstance(title, str)
+                or not isinstance(broadcaster_id, str)
                 or not isinstance(url, str) or not re.fullmatch(r"https://(?:www\.twitch\.tv/[A-Za-z0-9_]+/clip/|clips\.twitch\.tv/)[A-Za-z0-9_-]{5,40}", url)
                 or type(item.get("duration")) not in (int, float) or not 12 <= item["duration"] <= 90):
             continue
         source_id = "twitch:" + clip_id
-        if source_id in used or item.get("game_id") != game_id:
+        if source_id in used:
             continue
         policy = allowed_ids.get(broadcaster_id)
-        if policy is None:
-            if isinstance(creator_name, str) and re.fullmatch(r"[A-Za-z0-9 _.-]{1,40}", creator_name) and len(leads) < 5:
-                leads.append({"name": creator_name, "url": url})
+        # The live renderer currently inspects gameplay only; other categories stay discovery leads.
+        if policy is None or category != "Grand Theft Auto VI":
+            if isinstance(creator_name, str) and re.fullmatch(r"[A-Za-z0-9 _.-]{1,40}", creator_name) and len(leads) < 12:
+                leads.append({"name": creator_name, "url": url, "category": category,
+                              "title": str(item.get("title", ""))[:120]})
             continue
         checked += 1
         try:
@@ -407,12 +427,12 @@ def global_recent_clips(client, job, creators, history, seen, result, deadline, 
         except Exception as error:
             record_lookup_failure(result, "global_clip_detail", error)
             continue
-        categories = media.get("categories") if isinstance(media, dict) else None
-        if not isinstance(categories, (list, tuple)):
-            categories = []
+        media_categories = media.get("categories") if isinstance(media, dict) else None
+        if not isinstance(media_categories, (list, tuple)):
+            media_categories = []
         if (not isinstance(media, dict) or str(media.get("id")) != clip_id
                 or str(media.get("channel_id")) != broadcaster_id
-                or not any(str(c).casefold() in ("grand theft auto vi", "grand theft auto 6", "gta vi", "gta 6") for c in categories)
+                or not any(str(value).casefold() == category.casefold() for value in media_categories)
                 or not isinstance(media.get("timestamp"), (int, float))
                 or media["timestamp"] < time.time()-7*86400
                 or not 12 <= float(media.get("duration", 0)) <= 90):
@@ -420,7 +440,6 @@ def global_recent_clips(client, job, creators, history, seen, result, deadline, 
         result["eligible_clips"] = result.get("eligible_clips", 0) + 1
         yield policy, media, url
     result["unreviewed_creators"] = leads
-
 
 def run(job):
     global last_result
@@ -433,8 +452,8 @@ def run(job):
         if not slots:
             return
         creators = job.get("creators", [])
-        if not creators:
-            raise ValueError("Missing reviewed creators")
+        if not isinstance(creators, list):
+            creators = []
         seen = set(post(job, "clip-history", {})) if any(p.get("clips_channel_id") for p in creators) else set()
         # Ask Twitch which approved creators are live before resolving any channel pages.
         deadline = time.monotonic() + 600
