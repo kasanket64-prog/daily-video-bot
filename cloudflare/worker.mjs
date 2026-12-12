@@ -476,19 +476,21 @@ async function prepareShort(request, env, claims) {
   const test = env.SHORT_PREVIEW_TEST === 'true' && !claims.liveSource;
   const id = day() + (batch && !test ? '-g' + String(slot).padStart(2, '0') : '') + (test ? '-short-test' : '-short');
   if (claims.liveSource && (!batch || source_id !== claims.liveSource || credit !== (claims.liveCreator?.credit || liveCredit) || category !== 'GTA 6 gameplay')) return json({error:'Unreviewed broadcast'},403);
-  const reviewedCatalog = JSON.parse(env.REVIEWED_SHORT_SOURCES || '[]');
-  if (!Array.isArray(reviewedCatalog)) throw new Error('Invalid reviewed Short catalog');
-  const allowedSources = gta
-    ? gtaCatalog(env)
-    : reviewedCatalog.filter(entry => entry.rights_owner_verified === true && entry.editing_allowed === true &&
-        entry.commercial_use_allowed === true && entry.audio_cleared === true && entry.people_cleared === true &&
-        ['cc0','cc-by-4.0','written-permission','public-domain'].includes(entry.rights_type) &&
-        Array.isArray(entry.platforms) && entry.platforms.includes('youtube'));
-  const approvedSource = allowedSources.find(entry => entry.source_id === source_id && entry.category === category &&
-    entry.source_facts === source_facts && entry.credit === credit &&
-    JSON.stringify(entry.fact_sources) === JSON.stringify(sources) &&
-    (!batch || start + duration <= 7200 || entry.media_kind === 'live-hls'));
-  if (!approvedSource) return json({ error: 'Source no longer approved for this category and platform' }, 409);
+  if (!claims.liveSource) {
+    const reviewedCatalog = JSON.parse(env.REVIEWED_SHORT_SOURCES || '[]');
+    if (!Array.isArray(reviewedCatalog)) throw new Error('Invalid reviewed Short catalog');
+    const allowedSources = gta
+      ? gtaCatalog(env)
+      : reviewedCatalog.filter(entry => entry.rights_owner_verified === true && entry.editing_allowed === true &&
+          entry.commercial_use_allowed === true && entry.audio_cleared === true && entry.people_cleared === true &&
+          ['cc0','cc-by-4.0','written-permission','public-domain'].includes(entry.rights_type) &&
+          Array.isArray(entry.platforms) && entry.platforms.includes('youtube'));
+    const approvedSource = allowedSources.find(entry => entry.source_id === source_id && entry.category === category &&
+      entry.source_facts === source_facts && entry.credit === credit &&
+      JSON.stringify(entry.fact_sources) === JSON.stringify(sources) &&
+      (!batch || start + duration <= 7200 || entry.media_kind === 'live-hls'));
+    if (!approvedSource) return json({ error: 'Source no longer approved for this category and platform' }, 409);
+  }
   const source = source_id.startsWith('twitch:') ? 'https://www.twitch.tv/'+(claims.liveCreator?.user || 'lacy') : 'https://www.youtube.com/watch?v=' + source_id.slice(8);
   const meta = { title: title.slice(0, 100), description: `${script}\nFootage credit: ${credit}\nSource: ${source}\nFact sources: ${sources.join(' ')}`,
     language: /[\u0900-\u097f]/.test(script) ? 'hi' : 'en', hook, script, analysis, source_facts,
