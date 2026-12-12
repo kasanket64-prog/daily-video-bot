@@ -1135,12 +1135,11 @@ async function liveRoute(request, env, path) {
     const count = name => Number.isInteger(input[name]) && input[name]>=0 && input[name]<=40 ? input[name] : 0;
     const lookupStats = Object.fromEntries(['streams_checked','live_gta_streams','clip_listings','clip_entries','eligible_clips','lookup_failures','thumbnail_failures']
       .filter(name=>Number.isInteger(input[name])&&input[name]>=0&&input[name]<=40).map(name=>[name,input[name]]));
-    const leadCategories = ['Grand Theft Auto VI','Grand Theft Auto V','Fortnite','Minecraft','Roblox','Just Chatting'];
     const leads = Array.isArray(input.unreviewed_creators) ? input.unreviewed_creators.slice(0, 3).flatMap(item => {
       if (!item || typeof item.name !== 'string' || !/^[A-Za-z0-9 _.-]{1,40}$/.test(item.name) ||
           typeof item.url !== 'string' || !/^https:\/\/(?:www\.twitch\.tv\/[A-Za-z0-9_]+\/clip\/|clips\.twitch\.tv\/)[A-Za-z0-9_-]{5,40}$/.test(item.url)) return [];
       const lead = {name:item.name,url:item.url};
-      if (leadCategories.includes(item.category)) lead.category = item.category;
+      if (typeof item.category === 'string' && /^[A-Za-z0-9'&(): _.-]{1,40}$/.test(item.category)) lead.category = item.category;
       if (typeof item.title === 'string') {
         const title = item.title.replace(/[\r\n\t]+/g,' ').replace(/\s+/g,' ').trim().slice(0,120);
         if (title) lead.title = title;
