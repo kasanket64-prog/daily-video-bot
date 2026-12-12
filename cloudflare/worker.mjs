@@ -1135,9 +1135,18 @@ async function liveRoute(request, env, path) {
     const count = name => Number.isInteger(input[name]) && input[name]>=0 && input[name]<=40 ? input[name] : 0;
     const lookupStats = Object.fromEntries(['streams_checked','live_gta_streams','clip_listings','clip_entries','eligible_clips','lookup_failures','thumbnail_failures']
       .filter(name=>Number.isInteger(input[name])&&input[name]>=0&&input[name]<=40).map(name=>[name,input[name]]));
-    const leads = Array.isArray(input.unreviewed_creators) ? input.unreviewed_creators.slice(0, 3).filter(item =>
-      item && typeof item.name === 'string' && /^[A-Za-z0-9 _.-]{1,40}$/.test(item.name) &&
-      typeof item.url === 'string' && /^https:\/\/(?:www\.twitch\.tv\/[A-Za-z0-9_]+\/clip\/|clips\.twitch\.tv\/)[A-Za-z0-9_-]{5,40}$/.test(item.url)) : [];
+    const leadCategories = ['Grand Theft Auto VI','Grand Theft Auto V','Fortnite','Minecraft','Roblox','Just Chatting'];
+    const leads = Array.isArray(input.unreviewed_creators) ? input.unreviewed_creators.slice(0, 3).flatMap(item => {
+      if (!item || typeof item.name !== 'string' || !/^[A-Za-z0-9 _.-]{1,40}$/.test(item.name) ||
+          typeof item.url !== 'string' || !/^https:\/\/(?:www\.twitch\.tv\/[A-Za-z0-9_]+\/clip\/|clips\.twitch\.tv\/)[A-Za-z0-9_-]{5,40}$/.test(item.url)) return [];
+      const lead = {name:item.name,url:item.url};
+      if (leadCategories.includes(item.category)) lead.category = item.category;
+      if (typeof item.title === 'string') {
+        const title = item.title.replace(/[\\r\\n\\t]+/g,' ').replace(/\\s+/g,' ').trim().slice(0,120);
+        if (title) lead.title = title;
+      }
+      return [lead];
+    }) : [];
     const lookupErrors = Array.isArray(input.lookup_errors) ? input.lookup_errors.slice(0, 12).flatMap(item => {
       const allowedAreas = ['live_channel','clip_listing','clip_detail','global_clip_lookup','global_clip_detail','broadcaster_lookup'];
       if (!item || !allowedAreas.includes(item.area)) return [];
@@ -1179,9 +1188,9 @@ async function liveRoute(request, env, path) {
     }
     if (leads.length) {
       const notice = await env.DB.prepare('INSERT OR IGNORE INTO settings(name,value) VALUES(?,?)')
-        .bind('live:discovery-leads:'+day(),'notified').run();
-      if (notice.meta.changes) await message(env,'Trending GTA VI clips were found from creators not cleared for reuse. No clips from them were downloaded or sent. Confirm campaign/reuse permission before adding a creator:\n' +
-        leads.map(item=>'• '+item.name+': '+item.url).join('\n'));
+        .bind('live:discovery-leads-v2:'+day(),'notified').run();
+      if (notice.meta.changes) await message(env,'Multi-category clip leads found. These are discovery leads only: only GTA VI clips from cleared creators can currently enter automatic clipping. Other categories and uncleared sources were not downloaded or sent for approval. Confirm reuse permission before clearing a source:\n' +
+        leads.map(item=>'• ['+(item.category || 'Category unknown')+'] '+item.name+(item.title?' — '+item.title:'')+': '+item.url).join('\n'));
     }
     return json({received:true});
   }
