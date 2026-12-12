@@ -49,7 +49,8 @@ def main():
 
         worker = worker_url()
         inputs = http("POST", worker + "/render/short-inputs",
-                      headers={"Authorization": "Bearer " + identity(worker)}, data={})
+                      headers={"Authorization": "Bearer " + identity(worker)},
+                      data={"gta_live": os.getenv("GTA_LIVE_RUN") == "true"})
         gta_enabled = inputs.get("gta", False)
         if type(gta_enabled) is not bool:
             raise RuntimeError("Cloudflare returned an invalid GTA automation status")
