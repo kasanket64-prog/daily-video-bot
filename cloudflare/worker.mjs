@@ -1440,7 +1440,7 @@ export default {
       const shortWorkflow = claims.workflow_ref === env.REPOSITORY + '/.github/workflows/trend-scout.yml@refs/heads/main';
       const jobRoute = url.pathname === '/render/job' || /^\/render\/(?:preview|inspect)\/\d{4}-\d{2}-\d{2}$/.test(url.pathname);
       const jobWorkflow = claims.workflow_ref === env.REPOSITORY + '/.github/workflows/generate.yml@refs/heads/main';
-      if (jobRoute && !enabled) return json({ error: 'General automation is disabled' }, 503);
+      if (jobRoute && !enabled && !previewTest) return json({ error: 'General automation is disabled' }, 503);
       if (gta && !shortRoute && !jobRoute) return json({ error: 'Only approved content workflows are enabled' }, 403);
       const cartoonWorkflow = claims.workflow_ref === env.REPOSITORY + '/.github/workflows/cartoon-pilot.yml@refs/heads/main';
       if (shortRoute !== shortWorkflow || cartoonRoute !== cartoonWorkflow || jobRoute !== jobWorkflow) return json({ error: 'Workflow cannot access this track' }, 403);
