@@ -1142,7 +1142,7 @@ async function liveRoute(request, env, path) {
       const lead = {name:item.name,url:item.url};
       if (leadCategories.includes(item.category)) lead.category = item.category;
       if (typeof item.title === 'string') {
-        const title = item.title.replace(/[\\r\\n\\t]+/g,' ').replace(/\\s+/g,' ').trim().slice(0,120);
+        const title = item.title.replace(/[\r\n\t]+/g,' ').replace(/\s+/g,' ').trim().slice(0,120);
         if (title) lead.title = title;
       }
       return [lead];
