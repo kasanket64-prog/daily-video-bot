@@ -1191,7 +1191,7 @@ async function liveRoute(request, env, path) {
         .bind('live:discovery-leads-v2:'+day()).first();
       if (!legacyNotice) {
         for (const item of leads) {
-          const clipId = item.url.match(/(?:\\/clip\\/|clips\\.twitch\\.tv\\/)([A-Za-z0-9_-]{5,40})$/)?.[1];
+          const clipId = item.url.match(/(?:\/clip\/|clips\.twitch\.tv\/)([A-Za-z0-9_-]{5,40})$/)?.[1];
           if (!clipId) continue;
           const noticeKey = 'live:discovery-lead-v3:'+day()+':'+clipId;
           const alreadySent = await env.DB.prepare('SELECT value FROM settings WHERE name=?').bind(noticeKey).first();
