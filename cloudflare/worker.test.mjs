@@ -419,7 +419,7 @@ test('later live approvals finish even when more than five earlier clips await a
 test('stock rate limiting produces an original-background job without hammering the stock API', async () => {
   const meta = { trend_index: 0, title: 'Daily explainer', language: 'en', script: 'An original explainer script with enough text for validation.',
     description: 'An original explainer.', terms: ['city', 'nature', 'exercise'] };
-  const DB = { prepare() { return { bind() { return { async first() { return null; }, async run() { return { meta: { changes: 1 } }; } }; } }; } };
+  const DB = { prepare() { return { bind() { return { async first() { return null; }, async all() { return { results: [] }; }, async run() { return { meta: { changes: 1 } }; } }; } }; } };
   let stockRequests = 0;
   const oldFetch = globalThis.fetch;
   globalThis.fetch = async url => {
