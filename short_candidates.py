@@ -108,6 +108,9 @@ def choose_candidate(snapshot, catalog, history):
         )
         reviewed[source_id] = entry
 
+    destinations = {value.strip().lower() for value in os.getenv("SHORT_DESTINATIONS", "youtube").split(",") if value.strip()}
+    if not destinations or not destinations <= {"youtube", "instagram"}:
+        raise ValueError("SHORT_DESTINATIONS must contain youtube, instagram, or both")
     candidates = []
     for video in snapshot["videos"]:
         channel = video.get("channel", "").casefold()
@@ -115,7 +118,7 @@ def choose_candidate(snapshot, catalog, history):
         if any(name in channel or name in source_id for name in blocked):
             continue
         entry = reviewed.get(video["source_id"])
-        if entry and entry["editorial_score"] is not None and entry["editorial_score"] >= 60 and {"youtube", "instagram"} <= set(entry["platforms"]):
+        if entry and entry["editorial_score"] is not None and entry["editorial_score"] >= 60 and destinations <= set(entry["platforms"]):
             candidates.append({**entry, "trend": video})
     candidates.sort(key=lambda item: (-item["editorial_score"], item["trend"]["chart_position"]))
     return select_short(candidates, history)
