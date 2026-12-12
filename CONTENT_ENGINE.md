@@ -1,6 +1,6 @@
 # Reel Factory content engine
 
-The daily-video-bot supports two separate lanes: a general trend-inspired Shorts lane for games, science, comedy, film discussion and other topics, and the optional original children's cartoon series. GTA VI live clipping remains a separate lane. Each lane still requires the same source-rights and inspection gates; a trending URL alone never authorizes reuse. The general Shorts lane defaults to YouTube. No system can promise virality.
+The daily-video-bot has three content lanes: reviewed/licensed clips from approved catalogs, original trend-inspired Shorts for teens/general audiences, and the optional original children's cartoon series. GTA VI live clipping remains a separate approved-source lane. The trend-inspired lane uses Google Trends only as a topic signal, generates fictional or hypothetical scripts, and uses Pixabay stock footage or original background cards; it never downloads arbitrary creator streams. A trending URL alone never grants reuse rights. No system can promise virality.
 
 ## Multi-category discovery
 
