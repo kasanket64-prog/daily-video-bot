@@ -369,14 +369,15 @@ def global_recent_clips(client, job, creators, history, seen, result, deadline, 
         used.update(x for x in seen if isinstance(x, str))
     by_user = {p["user"].casefold(): p for p in creators if isinstance(p, dict) and isinstance(p.get("user"), str)}
     allowed_ids = {}
-    try:
-        users = twitch_json("users", {"login": [policy["user"] for policy in by_user.values()]})
-        for user in users:
-            policy = by_user.get(str(user.get("login", "")).casefold())
-            if policy and isinstance(user.get("id"), str):
-                allowed_ids[user["id"]] = policy
-    except Exception as error:
-        record_lookup_failure(result, "broadcaster_lookup", error)
+    if by_user:
+        try:
+            users = twitch_json("users", {"login": [policy["user"] for policy in by_user.values()]})
+            for user in users:
+                policy = by_user.get(str(user.get("login", "")).casefold())
+                if policy and isinstance(user.get("id"), str):
+                    allowed_ids[user["id"]] = policy
+        except Exception as error:
+            record_lookup_failure(result, "broadcaster_lookup", error)
     # Recent clips from configured creators are added even when they fall below the global chart.
     known_clip_ids = {item.get("id") for item, _ in clips}
     for broadcaster_id in allowed_ids:
@@ -407,7 +408,7 @@ def global_recent_clips(client, job, creators, history, seen, result, deadline, 
         url = item.get("url", "")
         if (not isinstance(clip_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{5,40}", clip_id)
                 or not isinstance(broadcaster_id, str)
-                or not isinstance(url, str) or not re.fullmatch(r"https://(?:www\\.twitch\\.tv/[A-Za-z0-9_]+/clip/|clips\\.twitch\\.tv/)[A-Za-z0-9_-]{5,40}", url)
+                or not isinstance(url, str) or not re.fullmatch(r"https://(?:www\.twitch\.tv/[A-Za-z0-9_]+/clip/|clips\.twitch\.tv/)[A-Za-z0-9_-]{5,40}", url)
                 or type(item.get("duration")) not in (int, float) or not 12 <= item["duration"] <= 90):
             continue
         source_id = "twitch:" + clip_id
@@ -451,8 +452,8 @@ def run(job):
         if not slots:
             return
         creators = job.get("creators", [])
-        if not creators:
-            raise ValueError("Missing reviewed creators")
+        if not isinstance(creators, list):
+            creators = []
         seen = set(post(job, "clip-history", {})) if any(p.get("clips_channel_id") for p in creators) else set()
         # Ask Twitch which approved creators are live before resolving any channel pages.
         deadline = time.monotonic() + 600
