@@ -419,7 +419,7 @@ test('later live approvals finish even when more than five earlier clips await a
 test('stock rate limiting produces an original-background job without hammering the stock API', async () => {
   const meta = { trend_index: 0, title: 'Daily explainer', language: 'en', script: 'An original explainer script with enough text for validation.',
     description: 'An original explainer.', terms: ['city', 'nature', 'exercise'] };
-  const DB = { prepare() { return { bind() { return { async first() { return null; }, async all() { return { results: [] }; }, async run() { return { meta: { changes: 1 } }; } }; } }; } };
+  const DB = { prepare() { return { async all() { return { results: [] }; }, bind() { return { async first() { return null; }, async all() { return { results: [] }; }, async run() { return { meta: { changes: 1 } }; } }; } }; } };
   let stockRequests = 0;
   const oldFetch = globalThis.fetch;
   globalThis.fetch = async url => {
@@ -518,7 +518,9 @@ test('identity signatures are verified cryptographically', async () => {
     assert.equal((await worker.fetch(request(manual, '/telegram'), testEnv)).status, 404);
     assert.deepEqual(await (await worker.fetch(request(manual, '/render/short-history'), testEnv)).json(), []);
     const gtaEnv = { ...testEnv, GTA_REELS_ENABLED: 'true', SHORT_PREVIEW_TEST: 'false' };
-    assert.deepEqual(await (await worker.fetch(request(manual, '/render/short-inputs'), gtaEnv)).json(),
+    const gtaInputsRequest = new Request('https://bot.workers.dev/render/short-inputs', { method: 'POST',
+      headers: { Authorization: 'Bearer ' + manual, 'Content-Type': 'application/json' }, body: JSON.stringify({ gta_live: true }) });
+    assert.deepEqual(await (await worker.fetch(gtaInputsRequest, gtaEnv)).json(),
       { items: [], catalog: [], gta: true, previewOnly: false, batchDay: new Date(Date.now() + 19800000).toISOString().slice(0,10) });
     assert.equal((await worker.fetch(request(token), gtaEnv)).status, 403);
     let tick;
