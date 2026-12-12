@@ -1,10 +1,10 @@
 # Reel Factory content engine
 
-The daily-video-bot supports two separate lanes: a general trend-inspired Shorts lane for games, science, comedy, film discussion and other topics, and the optional original children's cartoon series. GTA VI live clipping remains a separate lane. Each lane still requires the same source-rights and inspection gates; a trending URL alone never authorizes reuse. The general Shorts lane defaults to YouTube. No system can promise virality.
+The daily-video-bot has three content lanes: reviewed/licensed clips from approved catalogs, original trend-inspired Shorts for teens/general audiences, and the optional original children's cartoon series. GTA VI live clipping remains a separate approved-source lane. The trend-inspired lane uses Google Trends only as a topic signal, generates fictional or hypothetical scripts, and uses Pixabay stock footage or original background cards; it never downloads arbitrary creator streams. A trending URL alone never grants reuse rights. No system can promise virality.
 
 ## Multi-category discovery
 
-The scheduled non-live run reads the India YouTube popular chart for trend context, then matches videos against the reviewed source catalog. Catalog entries can cover games, comedy, science, film discussion, or other categories. The live-watch runs continue to use only the reviewed GTA source queue. This prevents GTA settings from blocking the general lane while keeping source rights enforced in both lanes. The system does not download or republish a newly discovered trending video unless that exact source is already in the reviewed rights catalog. If the catalog has no fresh approved match, the correct outcome is a hold and a Telegram status notice—not an unlicensed clip.
+The non-live content has two distinct paths. The reviewed-clip path reads the India YouTube popular chart for context and selects only a matching source already in the reviewed rights catalog. The original-video path uses Google Trends only as a topic signal, writes a fictional or hypothetical script, then renders with Pixabay stock footage or original background cards. Neither path downloads arbitrary trending creator videos. Live GTA monitoring continues to use only its reviewed source queue. If the reviewed catalog has no fresh approved match, the original-video path can still create a new concept; provider failures hold the draft and notify the owner.
 
 ## Daily pipeline
 
