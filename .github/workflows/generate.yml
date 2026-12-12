@@ -23,6 +23,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - name: Install Python dependencies
+        run: python -m pip install -r requirements-live.txt
       - name: Verify configuration and tests
         run: |
           python -c "from cloud_render import worker_url; worker_url()"
